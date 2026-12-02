@@ -1147,10 +1147,27 @@ const ProjectBlock: React.FC<ProjectBlockProps> = ({ mode = 'projects', project,
   };
 
   const [isProjectEditing, setIsProjectEditing] = useState(false);
-  const handleEditProject = async (projectId: string, field: 'name' | 'address' | 'types' | 'bucket', value: any) => {
+  const handleEditProject = async (projectId: string, field: 'name' | 'address' | 'types' | 'bucket' | 'projectNo', value: any) => {
     if (isProjectEditing) return; // Prevent double-save
     setIsProjectEditing(true);
     try {
+      if (field === 'projectNo') {
+        // Projects tab only. The server renames the project and its items' PF codes together.
+        const res = await apiFetch(`/api/projects/${projectId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ projectNo: value }),
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          const msg = Array.isArray(errData.message) ? errData.message.join(', ') : errData.message;
+          throw new Error(msg || 'Failed to change project number');
+        }
+        setProjectMetadata(prev => ({ ...prev, projectNumber: value }));
+        // Pull the renamed PF codes back from the server
+        if (onProjectUpdate) Promise.resolve(onProjectUpdate(projectId)).catch(() => {});
+        return;
+      }
       if (field === 'bucket') {
         const moveEndpoint = mode === 'directOrder' ? `/api/direct-orders/${projectId}/move-region`
           : mode === 'missingExtra' ? `/api/missing-extra/cases/${projectId}/move-region`
@@ -1302,6 +1319,8 @@ const ProjectBlock: React.FC<ProjectBlockProps> = ({ mode = 'projects', project,
       // projectMetadata already updated locally above; WebSocket syncs other clients.
     } catch (error) {
       console.error(`Failed to update project ${field}:`, error);
+      // Project number errors (e.g. number already used in this region) are shown inside the menu
+      if (field === 'projectNo') throw error;
       alert(`Failed to update project ${field}. Please try again.`);
     } finally {
       setIsProjectEditing(false);
@@ -4022,6 +4041,8 @@ const ProjectBlock: React.FC<ProjectBlockProps> = ({ mode = 'projects', project,
         onDeleteProject={handleDeleteProject}
         onToggleUrgent={handleToggleUrgent}
         onEditProject={handleEditProject}
+        projectNo={String(projectData.projectNumber ?? '')}
+        canEditProjectNo={mode === 'projects' && !isSupplierMode && isColumnEditable('projectNo' as ColumnKey)}
       />
     )}
 

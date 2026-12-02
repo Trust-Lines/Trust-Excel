@@ -572,24 +572,34 @@ export class ProjectsService {
       }
     }
 
+    const newProjectNo = updateProjectDto.projectNo ? updateProjectDto.projectNo.trim() : undefined;
+    const isProjectNoChanging = !!newProjectNo && newProjectNo !== existingProject.projectNo;
+
     let updatedProject: Prisma.ProjectGetPayload<{ include: { createdBy: { select: { id: true; email: true; name: true } } } }>;
     try {
-      updatedProject = await this.prismaService.project.update({
-        where: { id },
-        data: {
-          ...updateProjectDto,
-          projectNo: updateProjectDto.projectNo ? updateProjectDto.projectNo.trim() : undefined,
-        },
-        include: {
-          createdBy: {
-            select: {
-              id: true,
-              email: true,
-              name: true,
+      // One transaction: the project number and the PF codes that embed it change together
+      updatedProject = await this.prismaService.$transaction(async (tx) => {
+        const project = await tx.project.update({
+          where: { id },
+          data: {
+            ...updateProjectDto,
+            projectNo: newProjectNo,
+          },
+          include: {
+            createdBy: {
+              select: {
+                id: true,
+                email: true,
+                name: true,
+              },
             },
           },
-        },
-      });
+        });
+        if (isProjectNoChanging) {
+          await this.rewritePfCodesForProjectNo(tx, id, existingProject.projectNo, newProjectNo!);
+        }
+        return project;
+      }, { timeout: 20000 });
     } catch (err) {
       // Race-condition fallback: the duplicate-check above can be bypassed by
       // a concurrent rename. Surface the unique constraint as a 400.
@@ -633,6 +643,44 @@ export class ProjectsService {
 
     this.eventsGateway.emitToRooms(['projects', 'suppliers', 'dashboard'], 'project:updated', { project: updatedProject }, userId);
     return updatedProject;
+  }
+
+  /**
+   * PF codes embed the project number (`{VENDOR}-{PROJECT NO}-{TYPE}{NN}`) and the next
+   * sequence is found by matching that prefix, so a renamed project must carry its items'
+   * codes along - otherwise old codes keep the old number and new items restart at 01.
+   * Codes that don't contain the old number (typed by hand) are left untouched.
+   */
+  private async rewritePfCodesForProjectNo(
+    tx: Prisma.TransactionClient,
+    projectId: string,
+    oldProjectNo: string,
+    newProjectNo: string,
+  ): Promise<number> {
+    const items = await tx.projectItem.findMany({
+      where: { projectId, pfCode: { not: null } },
+      select: { id: true, pfCode: true, vendor: { select: { code: true } } },
+    });
+
+    let changed = 0;
+    for (const item of items) {
+      const pfCode = item.pfCode!;
+      const vendorPrefix = item.vendor?.code ? `${item.vendor.code}-${oldProjectNo}-` : null;
+      let next: string | null = null;
+      if (vendorPrefix && pfCode.startsWith(vendorPrefix)) {
+        next = `${item.vendor!.code}-${newProjectNo}-${pfCode.slice(vendorPrefix.length)}`;
+      } else {
+        // Vendor changed or missing: replace the first "-{old}-" segment
+        const marker = `-${oldProjectNo}-`;
+        const idx = pfCode.indexOf(marker);
+        if (idx !== -1) next = `${pfCode.slice(0, idx)}-${newProjectNo}-${pfCode.slice(idx + marker.length)}`;
+      }
+      if (next && next !== pfCode) {
+        await tx.projectItem.update({ where: { id: item.id }, data: { pfCode: next } });
+        changed++;
+      }
+    }
+    return changed;
   }
 
   async bulkAssignHalf(

@@ -22,7 +22,10 @@ interface ProjectMenuProps {
   stockMode?: boolean;
   onDeleteProject: (projectId: string) => void;
   onToggleUrgent: (projectId: string, isUrgent: boolean) => void;
-  onEditProject?: (projectId: string, field: 'name' | 'address' | 'types' | 'bucket', value: any) => void | Promise<void>;
+  onEditProject?: (projectId: string, field: 'name' | 'address' | 'types' | 'bucket' | 'projectNo', value: any) => void | Promise<void>;
+  /** Projects tab only: show "Edit Project No" (PF codes follow the new number) */
+  projectNo?: string;
+  canEditProjectNo?: boolean;
 }
 
 const BUCKET_OPTIONS = [
@@ -52,13 +55,16 @@ const ProjectMenu: React.FC<ProjectMenuProps> = ({
   stockMode = false,
   onDeleteProject,
   onToggleUrgent,
-  onEditProject
+  onEditProject,
+  projectNo,
+  canEditProjectNo = false
 }) => {
   const navigate = useNavigate();
   // "Belge Hazırla" opens the Price List page - only offer it to roles that can open that page
   const { canAccessPage } = useAuth();
   const canOpenPriceList = canAccessPage('price_list');
-  const [editMode, setEditMode] = useState<'name' | 'address' | 'types' | 'region' | 'group' | null>(null);
+  const [editMode, setEditMode] = useState<'name' | 'projectNo' | 'address' | 'types' | 'region' | 'group' | null>(null);
+  const [projectNoError, setProjectNoError] = useState<string | null>(null);
   const [editTypes, setEditTypes] = useState<string[]>(projectTypes);
   const [newCustomType, setNewCustomType] = useState('');
   const [customTypeError, setCustomTypeError] = useState<string | null>(null);
@@ -137,15 +143,18 @@ const ProjectMenu: React.FC<ProjectMenuProps> = ({
     }
   };
 
-  const handleSave = async (field: 'name' | 'address' | 'types' | 'bucket', value: any) => {
+  const handleSave = async (field: 'name' | 'address' | 'types' | 'bucket' | 'projectNo', value: any) => {
     if (isSaving) return;
     setIsSaving(true);
+    setProjectNoError(null);
     try {
       await onEditProject?.(projectId, field, value);
       setEditMode(null);
       onClose();
     } catch (error) {
       console.error(`Failed to save ${field}:`, error);
+      // Keep the project-number box open with the reason (e.g. number already used in this region)
+      if (field === 'projectNo') setProjectNoError(error instanceof Error ? error.message : 'Failed to change project number');
     } finally {
       setIsSaving(false);
     }
@@ -292,6 +301,35 @@ const ProjectMenu: React.FC<ProjectMenuProps> = ({
               Edit Name
             </button>
           )}
+
+          {/* Edit Project No (Projects tab only) */}
+          {canEditProjectNo && (editMode === 'projectNo' ? (
+            <div style={{ padding: '8px 16px' }}>
+              <input
+                autoFocus
+                type="text"
+                defaultValue={projectNo || ''}
+                onMouseDown={(e) => e.stopPropagation()}
+                onKeyDown={async (e) => {
+                  if (e.key === 'Enter') {
+                    const value = (e.target as HTMLInputElement).value.trim();
+                    if (!value) { setProjectNoError('Project No cannot be empty'); return; }
+                    if (value === (projectNo || '')) { setEditMode(null); return; }
+                    await handleSave('projectNo', value);
+                  }
+                  if (e.key === 'Escape') { setEditMode(null); setProjectNoError(null); }
+                }}
+                style={{ width: '100%', padding: '4px 8px', fontSize: '14px', border: `1px solid ${projectNoError ? '#dc2626' : '#d1d5db'}`, borderRadius: '4px', boxSizing: 'border-box' }}
+              />
+              {projectNoError
+                ? <div style={{ fontSize: '11px', color: '#dc2626', marginTop: '2px' }}>{projectNoError}</div>
+                : <div style={{ fontSize: '11px', color: '#999', marginTop: '2px' }}>Press Enter to save · PF codes update too</div>}
+            </div>
+          ) : (
+            <button onClick={() => { setProjectNoError(null); setEditMode('projectNo'); }} style={{ width: '100%', padding: '8px 16px', border: 'none', background: 'none', textAlign: 'left', cursor: 'pointer', fontSize: '14px', color: '#374151', display: 'flex', alignItems: 'center', gap: '8px' }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#f3f4f6'; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}>
+              Edit Project No
+            </button>
+          ))}
 
           {/* Edit Address */}
           {!stockMode && (editMode === 'address' ? (

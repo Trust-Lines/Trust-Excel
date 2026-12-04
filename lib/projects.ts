@@ -73,7 +73,7 @@ export interface BackendProjectItem {
   vendorId: string | null; // Foreign key to vendor
   orderType: string | null;
   pfSignStatus: 'NOT_SIGNED' | 'READY_TO_SIGN' | 'SIGNED' | 'WAITING_TLINES_TO_SIGN' | 'WAITING_T_TO_SIGN' | 'SIGNED_WITH_EST_PRICE';
-  poSignStatus: 'NOT_SIGNED' | 'READY_TO_SIGN' | 'SIGNED' | 'WAITING_TLINES_TO_SIGN' | 'WAITING_T_TO_SIGN';
+  poSignStatus: 'NOT_SIGNED' | 'READY_TO_SIGN' | 'SIGNED' | 'WAITING_TLINES_TO_SIGN' | 'WAITING_T_TO_SIGN' | 'NEED_REVISION';
   status: 'HOLD_T' | 'HOLD_PM' | 'HOLD_BOOKS' | 'NOT_ORDERED' | 'TO_ORDER' | 'ORDERED' | 'WAITING_PAYMENT' | 'ASSEMBLY' | 'READY_TO_RECEIVE' | 'RECEIVED' | 'READY' | 'SENT_TO_TLINES' | 'PARTIAL_SENT' | 'SENT' | null;
   std: string | null;
   etd: string | null;
@@ -411,7 +411,7 @@ export interface CreateProjectItemRequest {
   vendorId?: string; // Vendor ID reference
   orderType?: string;
   pfSignStatus?: 'NOT_SIGNED' | 'READY_TO_SIGN' | 'SIGNED' | 'WAITING_TLINES_TO_SIGN' | 'WAITING_T_TO_SIGN' | 'SIGNED_WITH_EST_PRICE';
-  poSignStatus?: 'NOT_SIGNED' | 'READY_TO_SIGN' | 'SIGNED' | 'WAITING_TLINES_TO_SIGN' | 'WAITING_T_TO_SIGN';
+  poSignStatus?: 'NOT_SIGNED' | 'READY_TO_SIGN' | 'SIGNED' | 'WAITING_TLINES_TO_SIGN' | 'WAITING_T_TO_SIGN' | 'NEED_REVISION';
   status?: 'HOLD_T' | 'HOLD_PM' | 'HOLD_BOOKS' | 'NOT_ORDERED' | 'TO_ORDER' | 'ORDERED' | 'ASSEMBLY' | 'READY_TO_RECEIVE' | 'RECEIVED' | 'READY' | 'SENT_TO_TLINES' | 'PARTIAL_SENT' | 'SENT';
   std?: string; // ISO date string
   etd?: string; // ISO date string
@@ -424,7 +424,7 @@ export interface UpdateProjectItemRequest {
   vendorId?: string;
   orderType?: string;
   pfSignStatus?: 'NOT_SIGNED' | 'READY_TO_SIGN' | 'SIGNED' | 'WAITING_TLINES_TO_SIGN' | 'WAITING_T_TO_SIGN' | 'SIGNED_WITH_EST_PRICE';
-  poSignStatus?: 'NOT_SIGNED' | 'READY_TO_SIGN' | 'SIGNED' | 'WAITING_TLINES_TO_SIGN' | 'WAITING_T_TO_SIGN';
+  poSignStatus?: 'NOT_SIGNED' | 'READY_TO_SIGN' | 'SIGNED' | 'WAITING_TLINES_TO_SIGN' | 'WAITING_T_TO_SIGN' | 'NEED_REVISION';
   status?: 'HOLD_T' | 'HOLD_PM' | 'HOLD_BOOKS' | 'NOT_ORDERED' | 'TO_ORDER' | 'ORDERED' | 'ASSEMBLY' | 'READY_TO_RECEIVE' | 'RECEIVED' | 'READY' | 'SENT_TO_TLINES' | 'PARTIAL_SENT' | 'SENT';
   std?: string; // ISO date string
   etd?: string; // ISO date string
@@ -702,6 +702,8 @@ export const mapBackendProjectToFrontend = (backendProject: BackendProject): Api
     if (statuses.includes('SIGNED')) {
       // If ANY item is SIGNED, type-level shows SIGNED
       poSignStatusByType[frontendType] = 'SIGNED';
+    } else if (statuses.includes('NEED REVISION')) {
+      poSignStatusByType[frontendType] = 'NEED REVISION';
     } else if (statuses.includes('WAITING TLINES TO SIGN')) {
       poSignStatusByType[frontendType] = 'WAITING TLINES TO SIGN';
     } else if (statuses.includes('WAITING T TO SIGN')) {
@@ -764,6 +766,7 @@ export const mapSignStatusToFrontend = (backendStatus: string): string => {
     'WAITING_TLINES_TO_SIGN': 'WAITING TLINES TO SIGN',
     'WAITING_T_TO_SIGN': 'WAITING T TO SIGN',
     'SIGNED_WITH_EST_PRICE': 'SIGNED WITH EST PRICE',
+    'NEED_REVISION': 'NEED REVISION',
     // Retired price variants (data was migrated to SIGNED) — display as SIGNED if any linger
     'SIGNED_NO_PRICE': 'SIGNED',
     'SIGNED_WITH_PRICE': 'SIGNED',
@@ -780,6 +783,7 @@ export const mapSignStatusToEnum = (displayValue: string): string => {
     'WAITING TLINES TO SIGN': 'WAITING_TLINES_TO_SIGN',
     'WAITING T TO SIGN': 'WAITING_T_TO_SIGN',
     'SIGNED WITH EST PRICE': 'SIGNED_WITH_EST_PRICE',
+    'NEED REVISION': 'NEED_REVISION',
   };
   return enumMap[displayValue] || displayValue;
 };

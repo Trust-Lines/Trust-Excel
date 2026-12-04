@@ -25,6 +25,7 @@ export interface SortConfig {
 // Smart ranking for PO/PF Sign Status
 const SIGN_STATUS_RANKING = {
   'NOT SIGNED': 1,
+  'NEED REVISION': 1.5,
   'READY TO SIGN': 2,
   'WAITING T TO SIGN': 3,
   'WAITING TLINES TO SIGN': 4,

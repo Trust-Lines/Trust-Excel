@@ -141,6 +141,13 @@ export const getStatusStyle = (status: string | null | undefined): StatusStyle =
         color: 'black'
       };
 
+    case 'NEED REVISION':
+    case 'NEED_REVISION':
+      return {
+        backgroundColor: '#f472b6',
+        color: 'black'
+      };
+
     case 'SIGNED WITH EST PRICE':
     case 'SIGNED_WITH_EST_PRICE':
       return {

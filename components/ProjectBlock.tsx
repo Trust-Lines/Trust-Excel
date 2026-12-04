@@ -879,7 +879,8 @@ const ProjectBlock: React.FC<ProjectBlockProps> = ({ mode = 'projects', project,
                       patch.poSignStatus === 'READY TO SIGN' ? 'READY_TO_SIGN' :
                       patch.poSignStatus === 'SIGNED' ? 'SIGNED' :
                       patch.poSignStatus === 'WAITING TLINES TO SIGN' ? 'WAITING_TLINES_TO_SIGN' :
-                      patch.poSignStatus === 'WAITING T TO SIGN' ? 'WAITING_T_TO_SIGN' : existingItem.poSignStatus),
+                      patch.poSignStatus === 'WAITING T TO SIGN' ? 'WAITING_T_TO_SIGN' :
+                      patch.poSignStatus === 'NEED REVISION' ? 'NEED_REVISION' : existingItem.poSignStatus),
         status: (patch.status === 'HOLD T' ? 'HOLD_T' :
                 patch.status === 'HOLD PM' ? 'HOLD_PM' :
                 patch.status ? patch.status.replace(/ /g, '_').toUpperCase() as any : existingItem.status),
@@ -1435,10 +1436,10 @@ const ProjectBlock: React.FC<ProjectBlockProps> = ({ mode = 'projects', project,
       mapBackendTypeToFrontend(item.type, item.customType) === newItemType
     );
 
-    let inheritedPoStatus: 'NOT_SIGNED' | 'READY_TO_SIGN' | 'SIGNED' | 'WAITING_TLINES_TO_SIGN' | 'WAITING_T_TO_SIGN' | null = null;
+    let inheritedPoStatus: 'NOT_SIGNED' | 'READY_TO_SIGN' | 'SIGNED' | 'WAITING_TLINES_TO_SIGN' | 'WAITING_T_TO_SIGN' | 'NEED_REVISION' | null = null;
     if (existingTypeItems.length > 0) {
       // Priority: SIGNED variants > READY_TO_SIGN > NOT_SIGNED
-      const inheritable = ['SIGNED', 'WAITING_TLINES_TO_SIGN', 'WAITING_T_TO_SIGN'] as const;
+      const inheritable = ['SIGNED', 'NEED_REVISION', 'WAITING_TLINES_TO_SIGN', 'WAITING_T_TO_SIGN'] as const;
       const signedItem = inheritable
         .map(st => existingTypeItems.find(item => item.poSignStatus === st))
         .find(Boolean);
@@ -1550,13 +1551,14 @@ const ProjectBlock: React.FC<ProjectBlockProps> = ({ mode = 'projects', project,
 
     if (editingCell.field === 'poSignStatus') {
       // Map display value to enum value
-      const mapPoSignStatusToEnum = (displayValue: string): 'NOT_SIGNED' | 'READY_TO_SIGN' | 'SIGNED' | 'WAITING_TLINES_TO_SIGN' | 'WAITING_T_TO_SIGN' => {
+      const mapPoSignStatusToEnum = (displayValue: string): 'NOT_SIGNED' | 'READY_TO_SIGN' | 'SIGNED' | 'WAITING_TLINES_TO_SIGN' | 'WAITING_T_TO_SIGN' | 'NEED_REVISION' => {
         switch (displayValue) {
           case 'NOT SIGNED': return 'NOT_SIGNED';
           case 'READY TO SIGN': return 'READY_TO_SIGN';
           case 'SIGNED': return 'SIGNED';
           case 'WAITING TLINES TO SIGN': return 'WAITING_TLINES_TO_SIGN';
           case 'WAITING T TO SIGN': return 'WAITING_T_TO_SIGN';
+          case 'NEED REVISION': return 'NEED_REVISION';
           default:
             return 'NOT_SIGNED';
         }
@@ -1664,13 +1666,14 @@ const ProjectBlock: React.FC<ProjectBlockProps> = ({ mode = 'projects', project,
 
     try {
       // Map display values to backend enum values
-      const mapPoSignStatusToEnum = (displayValue: string): 'NOT_SIGNED' | 'READY_TO_SIGN' | 'SIGNED' | 'WAITING_TLINES_TO_SIGN' | 'WAITING_T_TO_SIGN' => {
+      const mapPoSignStatusToEnum = (displayValue: string): 'NOT_SIGNED' | 'READY_TO_SIGN' | 'SIGNED' | 'WAITING_TLINES_TO_SIGN' | 'WAITING_T_TO_SIGN' | 'NEED_REVISION' => {
         switch (displayValue) {
           case 'NOT SIGNED': return 'NOT_SIGNED';
           case 'READY TO SIGN': return 'READY_TO_SIGN';
           case 'SIGNED': return 'SIGNED';
           case 'WAITING TLINES TO SIGN': return 'WAITING_TLINES_TO_SIGN';
           case 'WAITING T TO SIGN': return 'WAITING_T_TO_SIGN';
+          case 'NEED REVISION': return 'NEED_REVISION';
           default: return 'NOT_SIGNED';
         }
       };
@@ -2706,6 +2709,7 @@ const ProjectBlock: React.FC<ProjectBlockProps> = ({ mode = 'projects', project,
     if (value === 'SIGNED WITH EST PRICE') return { backgroundColor: '#4ade80', color: 'black' };
     if (value === 'READY TO SIGN') return { backgroundColor: '#ffff00', color: 'black' };
     if (value === 'NOT SIGNED') return { backgroundColor: '#ff0000', color: 'black' };
+    if (value === 'NEED REVISION') return { backgroundColor: '#f472b6', color: 'black' };
     return { backgroundColor: 'white', color: 'black' };
   };
 
@@ -3072,6 +3076,7 @@ const ProjectBlock: React.FC<ProjectBlockProps> = ({ mode = 'projects', project,
                         if (typeItems.length === 0) return '';
                         if (typeItems.every(item => item.poSignStatus === null || item.poSignStatus === undefined)) return '';
                         if (typeItems.every(item => item.poSignStatus === 'SIGNED')) return 'SIGNED';
+                        if (typeItems.some(item => item.poSignStatus === 'NEED_REVISION')) return 'NEED REVISION';
                         if (typeItems.some(item => item.poSignStatus === 'WAITING_TLINES_TO_SIGN')) return 'WAITING TLINES TO SIGN';
                         if (typeItems.some(item => item.poSignStatus === 'WAITING_T_TO_SIGN')) return 'WAITING T TO SIGN';
                         if (typeItems.some(item => item.poSignStatus === 'READY_TO_SIGN')) return 'READY TO SIGN';
@@ -3141,6 +3146,8 @@ const ProjectBlock: React.FC<ProjectBlockProps> = ({ mode = 'projects', project,
                                     typePoSignStatus = '';
                                   } else if (allSigned) {
                                     typePoSignStatus = 'SIGNED';
+                                  } else if (typeItems.some(item => item.poSignStatus === 'NEED_REVISION')) {
+                                    typePoSignStatus = 'NEED REVISION';
                                   } else if (typeItems.some(item => item.poSignStatus === 'WAITING_TLINES_TO_SIGN')) {
                                     typePoSignStatus = 'WAITING TLINES TO SIGN';
                                   } else if (typeItems.some(item => item.poSignStatus === 'WAITING_T_TO_SIGN')) {

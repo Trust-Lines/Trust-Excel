@@ -97,6 +97,7 @@ const DirectOrder: React.FC = () => {
               poStatus === 'READY_TO_SIGN' ? 'READY TO SIGN' :
                 poStatus === 'WAITING_TLINES_TO_SIGN' ? 'WAITING TLINES TO SIGN' :
                 poStatus === 'WAITING_T_TO_SIGN' ? 'WAITING T TO SIGN' :
+                poStatus === 'NEED_REVISION' ? 'NEED REVISION' :
                 poStatus === 'SIGNED' ? 'SIGNED' : null;
 
             if (!typeGroups[frontendType]) {
@@ -111,6 +112,8 @@ const DirectOrder: React.FC = () => {
 
             if (statuses.includes('SIGNED')) {
               poSignStatusByType[frontendType] = 'SIGNED';
+            } else if (statuses.includes('NEED REVISION')) {
+              poSignStatusByType[frontendType] = 'NEED REVISION';
             } else if (statuses.includes('WAITING TLINES TO SIGN')) {
               poSignStatusByType[frontendType] = 'WAITING TLINES TO SIGN';
             } else if (statuses.includes('WAITING T TO SIGN')) {
@@ -285,6 +288,7 @@ const DirectOrder: React.FC = () => {
             poStatus === 'READY_TO_SIGN' ? 'READY TO SIGN' :
               poStatus === 'WAITING_TLINES_TO_SIGN' ? 'WAITING TLINES TO SIGN' :
               poStatus === 'WAITING_T_TO_SIGN' ? 'WAITING T TO SIGN' :
+                poStatus === 'NEED_REVISION' ? 'NEED REVISION' :
               poStatus === 'SIGNED' ? 'SIGNED' : null;
 
           if (!typeGroups[frontendType]) {
@@ -299,6 +303,8 @@ const DirectOrder: React.FC = () => {
 
           if (statuses.includes('SIGNED')) {
             poSignStatusByType[frontendType] = 'SIGNED';
+          } else if (statuses.includes('NEED REVISION')) {
+            poSignStatusByType[frontendType] = 'NEED REVISION';
           } else if (statuses.includes('WAITING TLINES TO SIGN')) {
             poSignStatusByType[frontendType] = 'WAITING TLINES TO SIGN';
           } else if (statuses.includes('WAITING T TO SIGN')) {

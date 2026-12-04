@@ -91,7 +91,7 @@ export interface ProjectsData {
 export type ProjectType = 'Millwork' | 'Shelving' | 'Ceiling' | 'Image' | 'Furniture' | 'Decoration';
 
 // Status options
-export type PoSignStatus = 'NOT SIGNED' | 'READY TO SIGN' | 'SIGNED' | 'WAITING TLINES TO SIGN' | 'WAITING T TO SIGN';
+export type PoSignStatus = 'NOT SIGNED' | 'READY TO SIGN' | 'SIGNED' | 'WAITING TLINES TO SIGN' | 'WAITING T TO SIGN' | 'NEED REVISION';
 
 export type PfSignStatus = 'NOT SIGNED' | 'READY TO SIGN' | 'SIGNED' | 'WAITING T TO SIGN' | 'SIGNED WITH EST PRICE';
 

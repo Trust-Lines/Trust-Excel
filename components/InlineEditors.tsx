@@ -350,7 +350,7 @@ interface PoSignStatusEditorProps extends BaseEditorProps {
 }
 
 export const PoSignStatusEditor: React.FC<PoSignStatusEditorProps> = ({ value, onSave, onCancel, triggerRef }) => {
-  const allPoStatusOptions: PoSignStatus[] = ['NOT SIGNED', 'READY TO SIGN', 'SIGNED', 'WAITING TLINES TO SIGN', 'WAITING T TO SIGN'];
+  const allPoStatusOptions: PoSignStatus[] = ['NOT SIGNED', 'READY TO SIGN', 'SIGNED', 'WAITING TLINES TO SIGN', 'WAITING T TO SIGN', 'NEED REVISION'];
 
   // Reorder options: current status first
   const orderedOptions = [

@@ -58,6 +58,9 @@ export function getStatusFill(status: string | null | undefined): ExcelFillColor
     case 'SIGNED WITH EST PRICE':
     case 'SIGNED_WITH_EST_PRICE':
       return { bg: '4ade80', fg: '000000' };
+    case 'NEED REVISION':
+    case 'NEED_REVISION':
+      return { bg: 'f472b6', fg: '000000' };
     default:
       return null;
   }

@@ -1125,6 +1125,7 @@ enum SignStatus {
   WAITING_TLINES_TO_SIGN
   WAITING_T_TO_SIGN
   SIGNED_WITH_EST_PRICE
+  NEED_REVISION // PO only
 }
 
 enum ItemStatus {

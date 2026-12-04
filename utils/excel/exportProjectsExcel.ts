@@ -122,6 +122,7 @@ function getSignStatusArgb(value: string): { bg: string; fg: string } | null {
   if (value === 'WAITING TLINES TO SIGN') return { bg: 'FB923C', fg: '000000' };
   if (value === 'WAITING T TO SIGN') return { bg: 'A78BFA', fg: '000000' };
   if (value === 'SIGNED WITH EST PRICE') return { bg: '4ADE80', fg: '000000' };
+  if (value === 'NEED REVISION') return { bg: 'F472B6', fg: '000000' };
   return null;
 }
 
@@ -255,6 +256,7 @@ export function writeProjectsSheet(
             .filter(s => s !== '');
           if (statuses.length === 0) return '';
           if (statuses.length === group.rows.length && statuses.every(s => s === 'SIGNED')) return 'SIGNED';
+          if (statuses.some(s => s === 'NEED REVISION')) return 'NEED REVISION';
           if (statuses.some(s => s === 'WAITING TLINES TO SIGN')) return 'WAITING TLINES TO SIGN';
           if (statuses.some(s => s === 'WAITING T TO SIGN')) return 'WAITING T TO SIGN';
           if (statuses.some(s => s === 'READY TO SIGN')) return 'READY TO SIGN';

@@ -171,7 +171,7 @@ const OperationalBoardGrid = forwardRef<OperationalBoardGridHandle, OperationalB
   allSectionsData,
 }, ref) => {
   const { isColumnVisible: baseIsColumnVisible, shouldShowMoneyTotals } = useColumnPermissions();
-  const { userAccessPolicy, isAdmin } = useAuth();
+  const { userAccessPolicy, isAdmin, canAccessPage } = useAuth();
   const allowedTypes = userAccessPolicy?.allowedTypes;
 
   // Wrap isColumnVisible to exclude expenses columns in non-expenses modes (matching ProjectBlock logic)
@@ -181,6 +181,8 @@ const OperationalBoardGrid = forwardRef<OperationalBoardGridHandle, OperationalB
   const isColumnVisible = useCallback((key: string) => {
     // PO column belongs to the Projects table only
     if (key === 'poUsd' && mode !== 'projects') return false;
+    // MARGIN (sensitive): Projects only, ADMIN + roles granted project_margin
+    if (key === 'margin') return mode === 'projects' && canAccessPage('project_margin');
     if (isExpensesMode) {
       if (EXPENSES_HIDE_COLS.includes(key)) return false;
       if (EXPENSES_SHOW_COLS.includes(key)) return true;
@@ -188,7 +190,7 @@ const OperationalBoardGrid = forwardRef<OperationalBoardGridHandle, OperationalB
       if (EXPENSES_SHOW_COLS.includes(key)) return false;
     }
     return baseIsColumnVisible(key);
-  }, [baseIsColumnVisible, isExpensesMode, mode]);
+  }, [baseIsColumnVisible, isExpensesMode, mode, canAccessPage]);
 
   // Calculate dynamic grid width based on visible columns
   const gridWidthPx = useMemo(() => {

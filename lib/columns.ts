@@ -249,6 +249,15 @@ export const OPERATIONAL_BOARD_COLUMNS: Record<string, ColumnDefinition> = {
     isEditableByDefault: false,
     description: 'PO amount in USD (Projects table only, opt-in permission)'
   },
+  margin: {
+    key: 'margin',
+    label: 'MARGIN',
+    group: 'money',
+    width: '120px',
+    isMoney: false,
+    isEditableByDefault: false,
+    description: 'Manual margin per type (Projects only; ADMIN + roles granted project_margin)'
+  },
 } as const;
 
 // Type exports

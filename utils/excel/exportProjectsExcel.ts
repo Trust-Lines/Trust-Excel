@@ -52,7 +52,8 @@ function displayStatus(value: any): string {
 /** Get visible columns in correct order (fixed + scrollable), filtered by permission */
 function getVisibleColumns(isColumnVisible: (key: ColumnKey) => boolean): ColumnKey[] {
   const allColumns: ColumnKey[] = [...FIXED_COLUMNS, ...SCROLLABLE_COLUMNS];
-  return allColumns.filter(col => isColumnVisible(col));
+  // MARGIN is sensitive and never exported
+  return allColumns.filter(col => col !== 'margin' && isColumnVisible(col));
 }
 
 /** Group project rows by type, mirroring ProjectBlock logic */

@@ -218,6 +218,7 @@ model Project {
   items             ProjectItem[]
   priceListEntries  PriceListEntry[]
   todayPfFlags      TodayPfFlag[]
+  margins           ProjectMargin[]
   pfGroupMembers    PfGroupMember[]
   createdBy         User?                  @relation("ProjectCreator", fields: [createdByUserId], references: [id])
 
@@ -440,6 +441,21 @@ model CustomProjectType {
   @@index([isGlobal])
   @@index([isActive])
   @@map("custom_project_types")
+}
+
+// Sensitive: per-type manual margin (+ "__TOTAL__" row). Never included in project payloads;
+// served only via /project-margins to system roles and roles granted "project_margin".
+model ProjectMargin {
+  id              String   @id @default(cuid())
+  projectId       String
+  typeKey         String // "custom:<customTypeId>" | "type:<type name>" | "__TOTAL__"
+  value           Decimal? @db.Decimal(9, 2)
+  updatedByUserId String?
+  updatedAt       DateTime @updatedAt
+  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, typeKey])
+  @@map("project_margins")
 }
 
 model TodayPfFlag {

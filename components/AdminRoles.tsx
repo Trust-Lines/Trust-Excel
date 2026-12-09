@@ -1636,6 +1636,22 @@ const AdminRoles: React.FC = () => {
                                 </label>
                               </div>
                             </div>
+                            {/* Capability toggle: MARGIN column in Projects (very sensitive).
+                                Off by default for every role; system roles (ADMIN) always see it. */}
+                            <div className="permission-row" key="project_margin">
+                              <div className="column-name">Projects — MARGIN column (view &amp; edit)</div>
+                              <div className="permission-controls">
+                                <label className="permission-option">
+                                  <input
+                                    type="checkbox"
+                                    checked={selectedRole.isSystem || pagePermissions['project_margin'] || false}
+                                    onChange={(e) => handlePageAccessToggle('project_margin', e.target.checked)}
+                                    disabled={selectedRole.isSystem || pagePermissionsLoading}
+                                  />
+                                  <span>Can Access</span>
+                                </label>
+                              </div>
+                            </div>
                           </div>
                         </div>
                       )}

@@ -33,6 +33,7 @@ import { TrashBinModule } from './trash-bin/trash-bin.module';
 import { DropboxModule } from './dropbox/dropbox.module';
 import { PriceListModule } from './price-list/price-list.module';
 import { TodayPfModule } from './today-pf/today-pf.module';
+import { ProjectMarginsModule } from './project-margins/project-margins.module';
 import { PfGroupsModule } from './pf-groups/pf-groups.module';
 import { CronModule } from './cron/cron.module';
 import { TrustStockModule } from './trust-stock/trust-stock.module';
@@ -80,6 +81,7 @@ import { HealthController } from './health.controller';
     DropboxModule,
     PriceListModule,
     TodayPfModule,
+    ProjectMarginsModule,
     PfGroupsModule,
     CronModule,
     TrustStockModule,

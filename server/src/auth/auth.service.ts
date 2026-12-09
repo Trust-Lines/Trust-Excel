@@ -395,6 +395,8 @@ export class AuthService {
     }
     // Reports / Price List / Pending Approvals have their own keys now; unset → inherit Projects
     applySplitPageFallbacks(pagePermissions);
+    // MARGIN (sensitive): system roles always; others only with an explicit grant
+    pagePermissions.project_margin = !!user.role.isSystem || pagePermissions.project_margin === true;
     // Legacy aliases
     pagePermissions.projects = pagePermissions.operational_board;
     pagePermissions.suppliers = pagePermissions.suppliers_vendors;

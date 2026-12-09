@@ -29,6 +29,7 @@ export const COLUMN_WIDTHS: Record<ColumnKey, number> = {
   invoice: 160,
   invoiceTl: 160,
   poUsd: 160,
+  margin: 120,
   paymentRule: 180,
   containerNo: 140,
   containerDate: 140,
@@ -54,6 +55,7 @@ export const SCROLLABLE_COLUMNS: ColumnKey[] = [
   'rdy',
   'ftd',
   'snd',
+  'margin',
   'poUsd',
   'pfUsd',
   'pfTl',
@@ -92,7 +94,7 @@ export const calculateGridWidth = (
       return;
     }
     // PO column lives only in the Projects table, never in supplier sheets
-    if (isSupplierMode && col === 'poUsd') {
+    if (isSupplierMode && (col === 'poUsd' || col === 'margin')) {
       return;
     }
 

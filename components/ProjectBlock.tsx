@@ -62,6 +62,7 @@ const getTypePoUsd = (rows: Array<any>): string => {
   return '';
 };
 import { useAuth } from '../contexts/AuthContext';
+import { useProjectMargins, saveProjectMargin, getMarginTypeKey, MARGIN_TOTAL_KEY } from '../lib/project-margins';
 
 // Error Boundary to prevent white screen crashes
 class InlineEditPanelErrorBoundary extends React.Component<
@@ -174,7 +175,7 @@ interface ProjectBlockProps {
 const ProjectBlock: React.FC<ProjectBlockProps> = ({ mode = 'projects', project, sectionLabel, backendItems, globalItemsById: _globalItemsById, updateGlobalItem, onProjectUpdate, onItemCreated, onDeleteProject, supplierVendorCodeFilter, enableAccountingColumns = false, showSectionHeader = false, onSupplierItemUpdated, isSupplierMode = false, permissionOverrides, highlightedItemId: highlightedItemIdProp, highlightField: highlightFieldProp, selectable = false, isSelected = false, onToggleSelect, enableGrouping = false, pfGroups = [] }) => {
 
   // Access control: get allowedTypes for restricted row detection
-  const { userAccessPolicy, isAdmin } = useAuth();
+  const { userAccessPolicy, isAdmin, canAccessPage } = useAuth();
   const allowedTypes = userAccessPolicy?.allowedTypes;
 
   // FIXED: Single source of truth - store items by itemId to prevent data loss
@@ -433,8 +434,12 @@ const ProjectBlock: React.FC<ProjectBlockProps> = ({ mode = 'projects', project,
   const isTrustStockMode = mode === 'trust-stock';
   // PO column belongs to the Projects table only (not supplier sheets, ME, DO, expenses, trust stock)
   const isProjectsTable = mode === 'projects' && !isSupplierMode;
+  const canSeeMargin = isProjectsTable && canAccessPage('project_margin');
+  const projectMargins = useProjectMargins(project.projectId, canSeeMargin);
   const isColumnVisible = useCallback((key: string) => {
     if (key === 'poUsd' && !isProjectsTable) return false;
+    // MARGIN (sensitive): Projects table only, ADMIN + roles granted project_margin
+    if (key === 'margin') return canSeeMargin;
     // Trust Stock shows a fixed column set, ORDER NO included
     if (isTrustStockMode) {
       return TRUST_STOCK_COLS.includes(key) && baseIsColumnVisible(key);
@@ -446,7 +451,7 @@ const ProjectBlock: React.FC<ProjectBlockProps> = ({ mode = 'projects', project,
       if (EXPENSES_SHOW_COLS.includes(key)) return false;
     }
     return baseIsColumnVisible(key);
-  }, [baseIsColumnVisible, isExpensesPMode, isTrustStockMode, isProjectsTable]);
+  }, [baseIsColumnVisible, isExpensesPMode, isTrustStockMode, isProjectsTable, canSeeMargin]);
   const isColumnEditable = permissionOverrides?.isColumnEditable || defaultPermissions.isColumnEditable;
   const { paymentRules, addRule: addPaymentRule } = usePaymentRules();
 
@@ -1750,6 +1755,23 @@ const ProjectBlock: React.FC<ProjectBlockProps> = ({ mode = 'projects', project,
     ));
   };
 
+  // MARGIN: manual value per type group (and a manual project TOTAL), stored apart from items
+  const handleMarginSave = async (typeKey: string, rawValue: string) => {
+    setEditingCell(null);
+    const trimmed = (rawValue || '').replace('%', '').replace(',', '.').trim();
+    const parsed = parseFloat(trimmed);
+    const value = trimmed === '' || isNaN(parsed) ? null : Math.round(parsed * 100) / 100;
+    const current = projectMargins[typeKey];
+    if ((current ?? null) === value) return;
+    try {
+      await saveProjectMargin(project.projectId, typeKey, value);
+    } catch (err: any) {
+      console.error('Margin save failed', err);
+      alert(err?.message || 'Margin could not be saved');
+    }
+  };
+  const formatMargin = (v: number | undefined) => (v == null ? '' : `${v.toLocaleString('en-US', { maximumFractionDigits: 2 })}%`);
+
   // Handler for date fields (ETD/RTD/RTR/FTD) with backend persistence
   const handleDateSave = async (itemId: string, field: 'std' | 'etd' | 'rtd' | 'rtr' | 'ftd', dateValue: string, ___rowIndex?: number) => {
     // Guard against double-clicks
@@ -3028,6 +3050,7 @@ const ProjectBlock: React.FC<ProjectBlockProps> = ({ mode = 'projects', project,
                 <div className="column-header-cell col-rdy" style={getHeaderCellStyle('rdy' as ColumnKey)}>RDY</div>
                 <div className="column-header-cell col-ftd" style={getHeaderCellStyle('ftd' as ColumnKey)}>FTD</div>
                 <div className="column-header-cell col-snd" style={getHeaderCellStyle('snd' as ColumnKey)}>SND</div>
+                <div className="column-header-cell col-margin" style={getHeaderCellStyle('margin' as ColumnKey)}>MARGIN</div>
                 <div className="column-header-cell col-po-usd" style={getHeaderCellStyle('poUsd' as ColumnKey)}>PO / USD</div>
                 <div className="column-header-cell col-pf-usd" style={getHeaderCellStyle('pfUsd' as ColumnKey)}>PF / USD</div>
                 <div className="column-header-cell col-pf-tl" style={getHeaderCellStyle('pfTl' as ColumnKey)}>PF / TL</div>
@@ -3219,6 +3242,15 @@ const ProjectBlock: React.FC<ProjectBlockProps> = ({ mode = 'projects', project,
                               { field: 'rdy', value: formatDateCell(row.rdy), className: 'col-rdy', editable: false },
                               { field: 'ftd', value: formatDateCell(row.ftd), className: 'col-ftd', editable: isColumnEditable('ftd') },
                               { field: 'snd', value: formatDateCell(row.snd), className: 'col-snd', editable: false },
+                              // MARGIN - manual, one value per type group (visible to ADMIN + granted roles only)
+                              {
+                                field: 'margin',
+                                value: '',
+                                className: 'col-margin',
+                                editable: __rowIndex === 0,
+                                isFirstInTypeGroup: __rowIndex === 0,
+                                typeRowCount: typeGroup.rows.length
+                              },
                               // PO / USD - one price per type group (same as PO Sign Status), shown on the first row
                               {
                                 field: 'poUsd',
@@ -3256,6 +3288,62 @@ const ProjectBlock: React.FC<ProjectBlockProps> = ({ mode = 'projects', project,
                                   // Regular cells
                                   const cellKey = `${actualRowIndex}-${cellData.field}`;
                                   const cellRef = getCellRef(cellKey);
+
+                                  // MARGIN - spanning cell for the whole type group
+                                  if (cellData.field === 'margin') {
+                                    if (!cellData.isFirstInTypeGroup) {
+                                      return (
+                                        <div key={cellIndex} className={`row-cell ${cellData.className}`} style={{ visibility: 'hidden' }} />
+                                      );
+                                    }
+                                    const marginKey = getMarginTypeKey(typeGroup.type, (row as any).customTypeId);
+                                    const marginValue = projectMargins[marginKey];
+                                    const isEditingMargin = editingCell?.field === 'margin' && editingCell?.itemId === (row.itemId || '');
+                                    const canEditMargin = !!cellData.editable && !row.isRestricted;
+                                    return (
+                                      <div
+                                        key={cellIndex}
+                                        className={`row-cell ${cellData.className}`}
+                                        style={{
+                                          height: `${(cellData.typeRowCount || 1) * ROW_HEIGHT}px`,
+                                          backgroundColor: '#fef3c7',
+                                          border: '1px solid #e5e7eb',
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          justifyContent: 'flex-end',
+                                          padding: '0 8px',
+                                          cursor: canEditMargin ? 'pointer' : 'default',
+                                          fontFamily: 'monospace',
+                                          fontWeight: 600
+                                        }}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          if (row.itemId && canEditMargin) {
+                                            setEditingCell({ projectId: project.projectId, itemId: row.itemId, field: 'margin' });
+                                          }
+                                        }}
+                                      >
+                                        {isEditingMargin ? (
+                                          <input
+                                            type="number"
+                                            step="0.01"
+                                            placeholder="0"
+                                            defaultValue={marginValue ?? ''}
+                                            autoFocus
+                                            style={{ width: '100%', border: 'none', outline: 'none', background: 'white', padding: '4px', fontFamily: 'monospace', textAlign: 'right' }}
+                                            onClick={(e) => e.stopPropagation()}
+                                            onBlur={(e) => handleMarginSave(marginKey, e.target.value)}
+                                            onKeyDown={(e) => {
+                                              if (e.key === 'Enter') e.currentTarget.blur();
+                                              else if (e.key === 'Escape') handleCellCancel();
+                                            }}
+                                          />
+                                        ) : (
+                                          <span>{formatMargin(marginValue)}</span>
+                                        )}
+                                      </div>
+                                    );
+                                  }
 
                                   // PO / USD - spanning cell for the whole type group (one price per type)
                                   if (cellData.field === 'poUsd') {
@@ -3728,6 +3816,7 @@ const ProjectBlock: React.FC<ProjectBlockProps> = ({ mode = 'projects', project,
                         { field: 'rdy', className: 'col-rdy' },
                         { field: 'ftd', className: 'col-ftd' },
                         { field: 'snd', className: 'col-snd' },
+                        { field: 'margin', className: 'col-margin' },
                         { field: 'poUsd', className: 'col-po-usd' },
                         { field: 'pfUsd', className: 'col-pf-usd' },
                         { field: 'pfTl', className: 'col-pf-tl' },
@@ -3890,6 +3979,51 @@ const ProjectBlock: React.FC<ProjectBlockProps> = ({ mode = 'projects', project,
                             }}>
                               <span style={{ marginRight: '4px' }}>$</span>
                               {formatCurrency(projectTotals.poUsd)}
+                            </div>
+                          );
+                        } else if (col.field === 'margin') {
+                          // Project TOTAL margin - entered by hand, not calculated
+                          const totalMargin = projectMargins[MARGIN_TOTAL_KEY];
+                          const isEditingTotalMargin = editingCell?.field === 'marginTotal' && editingCell?.projectId === project.projectId;
+                          return (
+                            <div
+                              key={col.field}
+                              className={`row-cell ${col.className}`}
+                              style={{
+                                backgroundColor: '#1e40af',
+                                color: 'white',
+                                fontWeight: '700',
+                                fontSize: '11px',
+                                padding: '0 8px',
+                                borderRight: '1px solid #1e40af',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'flex-end',
+                                cursor: 'pointer'
+                              }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setEditingCell({ projectId: project.projectId, itemId: '__margin_total__', field: 'marginTotal' });
+                              }}
+                            >
+                              {isEditingTotalMargin ? (
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  placeholder="0"
+                                  defaultValue={totalMargin ?? ''}
+                                  autoFocus
+                                  style={{ width: '100%', border: 'none', outline: 'none', background: 'white', color: 'black', padding: '4px', fontFamily: 'monospace', textAlign: 'right' }}
+                                  onClick={(e) => e.stopPropagation()}
+                                  onBlur={(e) => handleMarginSave(MARGIN_TOTAL_KEY, e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') e.currentTarget.blur();
+                                    else if (e.key === 'Escape') handleCellCancel();
+                                  }}
+                                />
+                              ) : (
+                                <span>{formatMargin(totalMargin)}</span>
+                              )}
                             </div>
                           );
                         } else {

@@ -123,7 +123,7 @@ const RIGHT: Partial<ExcelJS.Alignment> = { vertical: 'middle', horizontal: 'rig
 
 // Main grid columns (filtered by permission)
 function getVisibleMainCols(isColumnVisible: (key: ColumnKey) => boolean): ColumnKey[] {
-  return [...FIXED_COLUMNS, ...SCROLLABLE_COLUMNS].filter(col => isColumnVisible(col));
+  return [...FIXED_COLUMNS, ...SCROLLABLE_COLUMNS].filter(col => col !== 'margin' && isColumnVisible(col));
 }
 
 const DATE_COLUMNS = ['std', 'etd', 'rtr', 'rtd', 'rdy', 'ftd', 'snd', 'containerDate'];

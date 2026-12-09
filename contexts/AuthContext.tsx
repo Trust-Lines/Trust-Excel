@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState, useRef, useCallback, ReactNode } from 'react';
 import { removeToken, restoreSession, getCurrentUser, logout as apiLogout, apiFetch } from '../lib/auth';
+import { clearProjectMarginsCache } from '../lib/project-margins';
 
 interface User {
   id: string;
@@ -122,6 +123,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
 
     // Clear local state regardless of API success
+    clearProjectMarginsCache();
     setUser(null);
     setRole(null);
     setPermissions([]);

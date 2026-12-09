@@ -1636,22 +1636,6 @@ const AdminRoles: React.FC = () => {
                                 </label>
                               </div>
                             </div>
-                            {/* Capability toggle: MARGIN column in Projects (very sensitive).
-                                Off by default for every role; system roles (ADMIN) always see it. */}
-                            <div className="permission-row" key="project_margin">
-                              <div className="column-name">Projects — MULTIPLIER column (view &amp; edit)</div>
-                              <div className="permission-controls">
-                                <label className="permission-option">
-                                  <input
-                                    type="checkbox"
-                                    checked={selectedRole.isSystem || pagePermissions['project_margin'] || false}
-                                    onChange={(e) => handlePageAccessToggle('project_margin', e.target.checked)}
-                                    disabled={selectedRole.isSystem || pagePermissionsLoading}
-                                  />
-                                  <span>Can Access</span>
-                                </label>
-                              </div>
-                            </div>
                           </div>
                         </div>
                       )}
@@ -1734,7 +1718,8 @@ const AdminRoles: React.FC = () => {
 
                         <div className="permissions-grid">
                           {columns.map((column) => (
-                            <div key={column.key} className="permission-row">
+                            <React.Fragment key={column.key}>
+                            <div className="permission-row">
                               <div className="column-name">{column.label}</div>
                               <div className="permission-controls">
                                 <label className="permission-option">
@@ -1772,6 +1757,42 @@ const AdminRoles: React.FC = () => {
                                 </label>
                               </div>
                             </div>
+                            {/* MULTIPLIER (very sensitive): not a normal column permission. Bound to the
+                                "project_margin" capability; bulk buttons never touch it. ADMIN always sees it. */}
+                            {column.key === 'poUsd' && (
+                              <div className="permission-row" style={{ background: '#fffbeb' }}>
+                                <div className="column-name">MULTIPLIER - Projects only, grant manually</div>
+                                <div className="permission-controls">
+                                  <label className="permission-option">
+                                    <input
+                                      type="radio"
+                                      name={`${selectedRole.id}-multiplier`}
+                                      value="hidden"
+                                      checked={!selectedRole.isSystem && !pagePermissions['project_margin']}
+                                      onChange={() => handlePageAccessToggle('project_margin', false)}
+                                      disabled={selectedRole.isSystem || pagePermissionsLoading}
+                                    />
+                                    <span>Hidden</span>
+                                  </label>
+                                  <label className="permission-option" title="Not available for MULTIPLIER">
+                                    <input type="radio" name={`${selectedRole.id}-multiplier`} value="readonly" checked={false} disabled readOnly />
+                                    <span>Read-only</span>
+                                  </label>
+                                  <label className="permission-option">
+                                    <input
+                                      type="radio"
+                                      name={`${selectedRole.id}-multiplier`}
+                                      value="editable"
+                                      checked={selectedRole.isSystem || !!pagePermissions['project_margin']}
+                                      onChange={() => handlePageAccessToggle('project_margin', true)}
+                                      disabled={selectedRole.isSystem || pagePermissionsLoading}
+                                    />
+                                    <span>Editable</span>
+                                  </label>
+                                </div>
+                              </div>
+                            )}
+                            </React.Fragment>
                           ))}
                         </div>
                         </div>

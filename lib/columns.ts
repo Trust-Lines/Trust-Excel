@@ -251,7 +251,7 @@ export const OPERATIONAL_BOARD_COLUMNS: Record<string, ColumnDefinition> = {
   },
   margin: {
     key: 'margin',
-    label: 'MARGIN',
+    label: 'MULTIPLIER',
     group: 'money',
     width: '120px',
     isMoney: false,

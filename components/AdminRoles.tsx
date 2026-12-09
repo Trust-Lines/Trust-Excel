@@ -1639,7 +1639,7 @@ const AdminRoles: React.FC = () => {
                             {/* Capability toggle: MARGIN column in Projects (very sensitive).
                                 Off by default for every role; system roles (ADMIN) always see it. */}
                             <div className="permission-row" key="project_margin">
-                              <div className="column-name">Projects — MARGIN column (view &amp; edit)</div>
+                              <div className="column-name">Projects — MULTIPLIER column (view &amp; edit)</div>
                               <div className="permission-controls">
                                 <label className="permission-option">
                                   <input

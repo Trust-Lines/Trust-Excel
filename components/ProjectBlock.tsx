@@ -1758,7 +1758,7 @@ const ProjectBlock: React.FC<ProjectBlockProps> = ({ mode = 'projects', project,
   // MARGIN: manual value per type group (and a manual project TOTAL), stored apart from items
   const handleMarginSave = async (typeKey: string, rawValue: string) => {
     setEditingCell(null);
-    const trimmed = (rawValue || '').replace('%', '').replace(',', '.').trim();
+    const trimmed = (rawValue || '').replace(/[%xX]/g, '').replace(',', '.').trim();
     const parsed = parseFloat(trimmed);
     const value = trimmed === '' || isNaN(parsed) ? null : Math.round(parsed * 100) / 100;
     const current = projectMargins[typeKey];
@@ -1767,10 +1767,10 @@ const ProjectBlock: React.FC<ProjectBlockProps> = ({ mode = 'projects', project,
       await saveProjectMargin(project.projectId, typeKey, value);
     } catch (err: any) {
       console.error('Margin save failed', err);
-      alert(err?.message || 'Margin could not be saved');
+      alert(err?.message || 'Multiplier could not be saved');
     }
   };
-  const formatMargin = (v: number | undefined) => (v == null ? '' : `${v.toLocaleString('en-US', { maximumFractionDigits: 2 })}%`);
+  const formatMargin = (v: number | undefined) => (v == null ? '' : `${v.toLocaleString('en-US', { maximumFractionDigits: 2 })}X`);
 
   // Handler for date fields (ETD/RTD/RTR/FTD) with backend persistence
   const handleDateSave = async (itemId: string, field: 'std' | 'etd' | 'rtd' | 'rtr' | 'ftd', dateValue: string, ___rowIndex?: number) => {
@@ -3050,7 +3050,7 @@ const ProjectBlock: React.FC<ProjectBlockProps> = ({ mode = 'projects', project,
                 <div className="column-header-cell col-rdy" style={getHeaderCellStyle('rdy' as ColumnKey)}>RDY</div>
                 <div className="column-header-cell col-ftd" style={getHeaderCellStyle('ftd' as ColumnKey)}>FTD</div>
                 <div className="column-header-cell col-snd" style={getHeaderCellStyle('snd' as ColumnKey)}>SND</div>
-                <div className="column-header-cell col-margin" style={getHeaderCellStyle('margin' as ColumnKey)}>MARGIN</div>
+                <div className="column-header-cell col-margin" style={getHeaderCellStyle('margin' as ColumnKey)}>MULTIPLIER</div>
                 <div className="column-header-cell col-po-usd" style={getHeaderCellStyle('poUsd' as ColumnKey)}>PO / USD</div>
                 <div className="column-header-cell col-pf-usd" style={getHeaderCellStyle('pfUsd' as ColumnKey)}>PF / USD</div>
                 <div className="column-header-cell col-pf-tl" style={getHeaderCellStyle('pfTl' as ColumnKey)}>PF / TL</div>

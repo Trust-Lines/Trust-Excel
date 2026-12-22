@@ -23,6 +23,7 @@ interface BackendResponse {
   };
   trustExpenseTotals?: BackendMoney;
   expensesTotals?: BackendExpenseBucket[];
+  poTotals?: Record<string, number>;
 }
 
 // Map backend bucket enum → frontend company key
@@ -102,6 +103,16 @@ export async function fetchProjectTotals(): Promise<CompanyTotals[]> {
     ? toMoney2(resp.trustExpenseTotals)
     : { usd: 0, tl: 0 };
 
+  // PO / USD (Projects only) — the server sends it only to users allowed to see PO
+  let poByKey: Map<string, number> | null = null;
+  if (resp.poTotals) {
+    poByKey = new Map();
+    for (const [bucket, v] of Object.entries(resp.poTotals)) {
+      const k = BUCKET_TO_KEY[bucket];
+      if (k) poByKey.set(k, v || 0);
+    }
+  }
+
   return allKeys.map((key) => {
     let expenses: CategoryRows;
     if (key === 'TRUST_EXP') {
@@ -116,6 +127,7 @@ export async function fetchProjectTotals(): Promise<CompanyTotals[]> {
       label: FRONTEND_LABELS[key] || key,
       production: prodMap.get(key) || emptyRows(),
       expenses,
+      ...(poByKey ? { poUsd: poByKey.get(key) || 0 } : {}),
     };
   });
 }

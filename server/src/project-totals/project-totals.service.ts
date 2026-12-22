@@ -64,7 +64,7 @@ const COMPANY_LIST: { bucket: string; displayName: string }[] = [
 export class ProjectTotalsService {
   constructor(private prisma: PrismaService) {}
 
-  async getProjectTotals(): Promise<ProjectTotalResponse> {
+  async getProjectTotals(includePo = false): Promise<ProjectTotalResponse> {
     // Fetch items from all three tables with their parent bucket/section
     const [
       projectItems, directOrderItems, missingExtraItems, trustExpenseItems,
@@ -79,6 +79,10 @@ export class ProjectTotalsService {
           pfTl: true,
           invoice: true,
           invoiceTl: true,
+          poUsd: true,
+          projectId: true,
+          type: true,
+          customTypeId: true,
           project: { select: { bucket: true } },
         },
       }),
@@ -232,8 +236,26 @@ export class ProjectTotalsService {
 
     const gtTotal = sumMoney(sumMoney(gtProjects, gtDirectOrder), gtMissingExtra);
 
+    // PO / USD: one price per type group in a project (same value saved on every item
+    // of the type) — take the first non-zero value per project+type, as the Projects table does
+    let poTotals: Record<string, number> | undefined;
+    if (includePo) {
+      const perGroup = new Map<string, { bucket: string; value: number }>();
+      for (const i of projectItems) {
+        const key = `${i.projectId}|${i.customTypeId ? 'c:' + i.customTypeId : 't:' + (i.type || '')}`;
+        const v = toNum(i.poUsd);
+        const g = perGroup.get(key);
+        if (!g) perGroup.set(key, { bucket: i.project.bucket, value: v });
+        else if (g.value === 0 && v !== 0) g.value = v;
+      }
+      poTotals = {};
+      for (const { bucket } of COMPANY_LIST) poTotals[bucket] = 0;
+      perGroup.forEach(({ bucket, value }) => { poTotals![bucket] = (poTotals![bucket] || 0) + value; });
+    }
+
     return {
       companies,
+      ...(poTotals ? { poTotals } : {}),
       grandTotal: {
         projects: gtProjects,
         directOrder: gtDirectOrder,

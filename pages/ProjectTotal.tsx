@@ -3,6 +3,7 @@ import { fetchProjectTotals } from '../lib/projectTotalApi';
 import { exportProjectTotalExcel } from '../utils/excel/exportProjectTotalExcel';
 import { calcTotalDolar } from '../utils/moneyUtils';
 import { useAuth } from '../contexts/AuthContext';
+import { useColumnPermissions } from '../hooks/useColumnPermissions';
 import type {
   Money2,
   CategoryRows,
@@ -107,11 +108,12 @@ const LABEL_W = 170;
 
 interface ProductionBlockProps {
   data: CompanyTotals[];
+  showPo: boolean;
   usdTryRate: number;
   onRateChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
 }
 
-const ProductionBlock: React.FC<ProductionBlockProps> = ({ data, usdTryRate, onRateChange }) => {
+const ProductionBlock: React.FC<ProductionBlockProps> = ({ data, showPo, usdTryRate, onRateChange }) => {
   // Only production-side companies
   const companies = data.filter((d) =>
     PRODUCTION_COMPANIES.some((c) => c.key === d.companyKey),
@@ -123,12 +125,14 @@ const ProductionBlock: React.FC<ProductionBlockProps> = ({ data, usdTryRate, onR
     emptyRows(),
   );
   const grandTotal = sumRows(grandRows);
+  // PO / USD lives only on the Projects row (Projects table); TOTAL repeats it
+  const grandPo = companies.reduce((s, c) => s + (c.poUsd || 0), 0);
 
   const safeRate = usdTryRate > 0 ? usdTryRate : 0;
   const calcAll = (m: Money2) =>
     safeRate > 0 ? m.usd + m.tl / safeRate : 0;
 
-  const blockW = LABEL_W + COL_W * 3 + 110; // label + usd + tl + ALL + rate area
+  const blockW = LABEL_W + COL_W * (showPo ? 4 : 3) + 110; // label + [po] + usd + tl + ALL + rate area
 
   return (
     <div className="pt-block" style={{ minWidth: blockW }}>
@@ -140,8 +144,8 @@ const ProductionBlock: React.FC<ProductionBlockProps> = ({ data, usdTryRate, onR
       {/* Company cards */}
       {companies.map((c) => {
         const total = sumRows(c.production);
-        const rows: { label: string; m: Money2 }[] = [
-          { label: 'Projects', m: c.production.projects },
+        const rows: { label: string; m: Money2; po?: number }[] = [
+          { label: 'Projects', m: c.production.projects, po: c.poUsd || 0 },
           { label: 'Direct Order', m: c.production.directOrder },
           { label: 'Missing & Extra', m: c.production.missingExtra },
         ];
@@ -150,6 +154,7 @@ const ProductionBlock: React.FC<ProductionBlockProps> = ({ data, usdTryRate, onR
             <div className="pt-company-name">{c.label}</div>
             <div className="pt-card-col-headers">
               <div className="pt-label-cell" />
+              {showPo && <div className="pt-data-cell pt-card-col-hdr">PO / USD</div>}
               <div className="pt-data-cell pt-card-col-hdr">PF / USD</div>
               <div className="pt-data-cell pt-card-col-hdr">PF / TL</div>
               <div className="pt-data-cell pt-card-col-hdr">ALL</div>
@@ -158,6 +163,7 @@ const ProductionBlock: React.FC<ProductionBlockProps> = ({ data, usdTryRate, onR
             {rows.map((r) => (
               <div key={r.label} className="pt-data-row">
                 <div className="pt-label-cell">{r.label}</div>
+                {showPo && <div className="pt-data-cell">{r.po === undefined ? '' : fmtUsd(r.po)}</div>}
                 <div className="pt-data-cell">{fmtUsd(r.m.usd)}</div>
                 <div className="pt-data-cell">{fmtTl(r.m.tl)}</div>
                 <div className="pt-data-cell">{safeRate > 0 ? fmtUsd(calcAll(r.m)) : '-'}</div>
@@ -166,6 +172,7 @@ const ProductionBlock: React.FC<ProductionBlockProps> = ({ data, usdTryRate, onR
             ))}
             <div className="pt-total-row">
               <div className="pt-label-cell">TOTAL</div>
+              {showPo && <div className="pt-data-cell">{fmtUsd(c.poUsd || 0)}</div>}
               <div className="pt-data-cell">{fmtUsd(total.usd)}</div>
               <div className="pt-data-cell">{fmtTl(total.tl)}</div>
               <div className="pt-data-cell">{safeRate > 0 ? fmtUsd(calcAll(total)) : '-'}</div>
@@ -178,13 +185,14 @@ const ProductionBlock: React.FC<ProductionBlockProps> = ({ data, usdTryRate, onR
       {/* Grand Total section */}
       <div className="pt-grand-section">
         {/* Category subtotals */}
-        {[
-          { label: 'Projects', m: grandRows.projects },
+        {([
+          { label: 'Projects', m: grandRows.projects, po: grandPo },
           { label: 'Direct Order', m: grandRows.directOrder },
           { label: 'Missing & Extra', m: grandRows.missingExtra },
-        ].map((r) => (
+        ] as { label: string; m: Money2; po?: number }[]).map((r) => (
           <div key={r.label} className="pt-grand-sub-row">
             <div className="pt-label-cell">{r.label}</div>
+            {showPo && <div className="pt-data-cell">{r.po === undefined ? '' : fmtUsd(r.po)}</div>}
             <div className="pt-data-cell">{fmtUsd(r.m.usd)}</div>
             <div className="pt-data-cell">{fmtTl(r.m.tl)}</div>
             <div className="pt-data-cell">{safeRate > 0 ? fmtUsd(calcAll(r.m)) : '-'}</div>
@@ -195,6 +203,7 @@ const ProductionBlock: React.FC<ProductionBlockProps> = ({ data, usdTryRate, onR
         {/* TOTAL */}
         <div className="pt-grand-total-row">
           <div className="pt-label-cell">TOTAL</div>
+          {showPo && <div className="pt-data-cell">{fmtUsd(grandPo)}</div>}
           <div className="pt-data-cell">{fmtUsd(grandTotal.usd)}</div>
           <div className="pt-data-cell">{fmtTl(grandTotal.tl)}</div>
           <div className="pt-data-cell">{safeRate > 0 ? fmtUsd(calcAll(grandTotal)) : '-'}</div>
@@ -204,6 +213,7 @@ const ProductionBlock: React.FC<ProductionBlockProps> = ({ data, usdTryRate, onR
         {/* TOTAL DOLAR */}
         <div className="pt-grand-total-row pt-total-dolar-row">
           <div className="pt-label-cell">TOTAL DOLAR</div>
+          {showPo && <div className="pt-data-cell" />}
           <div className="pt-data-cell">
             {calcTotalDolar(grandTotal, safeRate) != null
               ? fmtUsd(calcTotalDolar(grandTotal, safeRate)!)
@@ -217,6 +227,7 @@ const ProductionBlock: React.FC<ProductionBlockProps> = ({ data, usdTryRate, onR
         {/* GRAND TOTAL DOLAR */}
         <div className="pt-grand-final-row">
           <div className="pt-label-cell">GRAND TOTAL DOLAR</div>
+          {showPo && <div className="pt-data-cell" />}
           <div className="pt-data-cell">
             {calcTotalDolar(grandTotal, safeRate) != null
               ? fmtUsd(calcTotalDolar(grandTotal, safeRate)!)
@@ -376,6 +387,7 @@ const ExpensesBlock: React.FC<ExpensesBlockProps> = ({ data, usdTryRate, onRateC
 
 const ProjectTotal: React.FC = () => {
   const { isLoading: authLoading, isAuthenticated } = useAuth();
+  const { isColumnVisible } = useColumnPermissions();
   const [data, setData] = useState<CompanyTotals[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -441,7 +453,11 @@ const ProjectTotal: React.FC = () => {
       </div>
 
       <div className="pt-blocks-wrapper">
-        <ProductionBlock data={data} usdTryRate={usdTryRate} onRateChange={handleRateChange} />
+        <ProductionBlock
+          data={data}
+          // PO shows only if the server sent it (role grant) AND the user's own Projects view shows PO
+          showPo={data.some((d) => d.poUsd !== undefined) && isColumnVisible('poUsd')}
+          usdTryRate={usdTryRate} onRateChange={handleRateChange} />
         <ExpensesBlock data={data} usdTryRate={usdTryRate} onRateChange={handleRateChange} />
       </div>
     </div>

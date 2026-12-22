@@ -15,6 +15,8 @@ export interface CompanyTotals {
   label: string;
   production: CategoryRows;
   expenses: CategoryRows;
+  /** Projects PO / USD — present only when the server sent PO totals (PO permission) */
+  poUsd?: number;
 }
 
 export interface CompanyDef {

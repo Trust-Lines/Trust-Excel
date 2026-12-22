@@ -30,6 +30,8 @@ export class ExpensesTotalBucket {
 
 export class ProjectTotalResponse {
   companies: ProjectTotalCompany[];
+  // Only sent to users allowed to see the PO column; bucket → Projects PO / USD (each type counted once)
+  poTotals?: Record<string, number>;
   grandTotal: {
     projects: ProjectTotalMoney;
     directOrder: ProjectTotalMoney;

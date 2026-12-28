@@ -181,7 +181,7 @@ const Reports: React.FC = () => {
   const [allItems, setAllItems] = useState<Array<{ source: 'P' | 'ME' | 'DO'; projectNo: string; status: string; item: any; projectId?: string }>>([]);
 
   const [selectedTemplate, setSelectedTemplate] = useState<string>('on_hold');
-  const [typeFilter, setTypeFilter] = useState<string>(''); // '' = all types
+  const [typeFilter, setTypeFilter] = useState<string[]>([]); // [] = all types; any mix of types otherwise
   const [showPrice, setShowPrice] = useState<boolean>(true); // PF Price column visibility
   const [showInvoice, setShowInvoice] = useState<boolean>(true); // Invoice Price column visibility
   const [showPayment, setShowPayment] = useState<boolean>(true); // Payment column visibility (supplier mode)
@@ -191,6 +191,10 @@ const Reports: React.FC = () => {
   const [paymentFilter, setPaymentFilter] = useState<'' | 'paid' | 'unpaid'>(''); // supplier mode only
   const [supplierFilter, setSupplierFilter] = useState<string>(''); // '' = all suppliers
   const [statusFilter, setStatusFilter] = useState<string[]>([]); // [] = every status of the selected report
+  // Which boards to include — any combination of Projects / Missing & Extra / Direct Order
+  const [sourceFilter, setSourceFilter] = useState<Array<'P' | 'ME' | 'DO'>>(['P', 'ME', 'DO']);
+  // Group by Project with no supplier picked: one block per supplier (default) or everything mixed by project
+  const [projectLayout, setProjectLayout] = useState<'bySupplier' | 'mixed'>('bySupplier');
 
   // Force the price/invoice toggles off (and keep them off) for roles that don't have
   // pfUsd/pfTl/invoice/invoiceTl visibility — otherwise a restricted role could just
@@ -266,19 +270,20 @@ const Reports: React.FC = () => {
 
   const typeIdx = (t: string) => { const i = TYPE_ORDER.indexOf(t as any); return i === -1 ? 999 : i; };
 
-  // Build a full report (rows + groupings + totals) for one template, honoring filters
-  const buildReport = (tmpl: ReportTemplate) => {
+  // Rows of one template, honoring every filter
+  const collectRows = (tmpl: ReportTemplate): ReportRow[] => {
     // Sub-status selection only applies to the single selected report (not the combined view)
     const narrowed = selectedTemplate !== 'all' && !!tmpl.statusOptions && statusFilter.length > 0;
     const statusSet = new Set(narrowed ? tmpl.statuses.filter(st => statusFilter.includes(st)) : tmpl.statuses);
     const rows: ReportRow[] = [];
 
     for (const entry of allItems) {
+      if (!sourceFilter.includes(entry.source)) continue;
       if (!statusSet.has(entry.status)) continue;
       const pfCode = (entry.item.pfCode || '').trim();
       if (!pfCode) continue; // skip items without a PF code
       const displayType = mapBackendTypeToFrontend(entry.item.type, entry.item.customType);
-      if (typeFilter && displayType !== typeFilter) continue;
+      if (typeFilter.length > 0 && !typeFilter.includes(displayType)) continue;
 
       const supplier = supplierFor(entry.item);
       if (supplierFilter && supplier !== supplierFilter) continue;
@@ -319,7 +324,11 @@ const Reports: React.FC = () => {
       if (typeIdx(a.type) !== typeIdx(b.type)) return typeIdx(a.type) - typeIdx(b.type);
       return a.pfCode.localeCompare(b.pfCode);
     });
+    return rows;
+  };
 
+  // Groupings + totals for a template's rows (all of them, or one supplier's share)
+  const summarize = (tmpl: ReportTemplate, rows: ReportRow[]) => {
     // Project grouping (Project No → Type)
     const byProject: { projectNo: string; rows: ReportRow[] }[] = [];
     for (const r of rows) {
@@ -388,12 +397,32 @@ const Reports: React.FC = () => {
 
     return { template: tmpl, rows, grouped, groupedBySupplier: bySupplier, groupedByGroup: byGroup, shownRowCount, totals: { priceUsd, priceTl, invoiceUsd, invoiceTl, paidUsd, paidTl, remUsd, remTl } };
   };
+  type BuiltReport = ReturnType<typeof summarize>;
+
+  const reportDeps = [allItems, selectedTemplate, typeFilter, groupMode, paymentFilter, supplierFilter, pfGroups, statusFilter, sourceFilter];
 
   // One report per active template (1 for a single selection, 4 for "all")
   const reports = useMemo(
-    () => activeTemplates.map(buildReport),
-    [allItems, selectedTemplate, typeFilter, groupMode, paymentFilter, supplierFilter, pfGroups, statusFilter],
+    () => activeTemplates.map(t => summarize(t, collectRows(t))),
+    reportDeps, // eslint-disable-line react-hooks/exhaustive-deps
   );
+
+  // Group by Project, no supplier picked, "Supplier by supplier" layout: every supplier gets its
+  // own block (A→Z, items without a supplier last) holding its share of each report.
+  const useSupplierBlocks = groupMode === 'project' && !supplierFilter && projectLayout === 'bySupplier';
+  const supplierBlocks = useMemo(() => {
+    if (!useSupplierBlocks) return [] as { supplier: string; reports: BuiltReport[] }[];
+    const perTemplate = reports.map(r => ({ tmpl: r.template, rows: r.rows }));
+    const names = new Set<string>();
+    perTemplate.forEach(x => x.rows.forEach(r => names.add(r.supplier)));
+    const sorted = [...names].sort((a, b) => (a === '—' ? 1 : b === '—' ? -1 : a.localeCompare(b)));
+    return sorted.map(supplier => ({
+      supplier,
+      reports: perTemplate
+        .map(x => summarize(x.tmpl, x.rows.filter(r => r.supplier === supplier)))
+        .filter(r => r.shownRowCount > 0),
+    }));
+  }, [reports, useSupplierBlocks]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const totalRowCount = reports.reduce((acc, r) => acc + r.shownRowCount, 0);
 
@@ -402,6 +431,7 @@ const Reports: React.FC = () => {
     const statusSet = new Set(activeTemplates.flatMap(t => t.statuses));
     const set = new Set<string>();
     for (const entry of allItems) {
+      if (!sourceFilter.includes(entry.source)) continue;
       if (!statusSet.has(entry.status)) continue;
       if (!(entry.item.pfCode || '').trim()) continue;
       set.add(mapBackendTypeToFrontend(entry.item.type, entry.item.customType));
@@ -412,23 +442,31 @@ const Reports: React.FC = () => {
       if (ai !== -1) return -1; if (bi !== -1) return 1;
       return a.localeCompare(b);
     });
-  }, [allItems, selectedTemplate]);
+  }, [allItems, selectedTemplate, sourceFilter]);
 
   // Distinct suppliers available for the supplier dropdown (across active templates)
   const availableSuppliers = useMemo(() => {
     const statusSet = new Set(activeTemplates.flatMap(t => t.statuses));
     const set = new Set<string>();
     for (const entry of allItems) {
+      if (!sourceFilter.includes(entry.source)) continue;
       if (!statusSet.has(entry.status)) continue;
       if (!(entry.item.pfCode || '').trim()) continue;
       const s = supplierFor(entry.item);
       if (s && s !== '—') set.add(s);
     }
     return [...set].sort((a, b) => a.localeCompare(b));
-  }, [allItems, selectedTemplate]);
+  }, [allItems, selectedTemplate, sourceFilter]);
 
   // Reset type filter when switching template (types differ)
-  useEffect(() => { setTypeFilter(''); setStatusFilter([]); }, [selectedTemplate]);
+  useEffect(() => { setTypeFilter([]); setStatusFilter([]); }, [selectedTemplate]);
+  // Drop picked types that no longer exist (e.g. after changing Source)
+  useEffect(() => {
+    setTypeFilter(prev => {
+      const kept = prev.filter(t => availableTypes.includes(t));
+      return kept.length === prev.length ? prev : kept;
+    });
+  }, [availableTypes]);
   // Reset payment filter when leaving supplier mode
   useEffect(() => { if (groupMode !== 'supplier') setPaymentFilter(''); }, [groupMode]);
 
@@ -439,6 +477,234 @@ const Reports: React.FC = () => {
   useEffect(() => { try { localStorage.setItem('reports.orientation', orientation); } catch { /* ignore */ } }, [orientation]);
 
   const handlePrint = () => window.print();
+
+  // One status section (banner + table). Page breaks are decided by the caller.
+  const renderSection = (report: BuiltReport, key: string, style: React.CSSProperties | undefined, supplierLabel: string) => (
+        <div
+          key={key}
+          className="report-section"
+          style={style}
+        >
+          {/* Status banner */}
+          <div style={{
+            marginTop: '14px',
+            background: report.template.color,
+            color: '#fff',
+            borderRadius: '4px',
+            padding: '10px 16px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+          }}>
+            <span style={{ fontWeight: 800, fontSize: '16px', letterSpacing: '.5px' }}>{report.template.label}</span>
+            <span style={{ display: 'flex', gap: '8px' }}>
+              {selectedTemplate !== 'all' && report.template.statusOptions && statusFilter.length > 0 && (
+                <span style={{ fontSize: '13px', fontWeight: 600, background: 'rgba(255,255,255,0.2)', padding: '3px 10px', borderRadius: '4px' }}>
+                  {statusFilter.map(st => mapItemStatusToFrontend(st)).join(' · ')}
+                </span>
+              )}
+              {typeFilter.length > 0 && (
+                <span style={{ fontSize: '13px', fontWeight: 600, background: 'rgba(255,255,255,0.2)', padding: '3px 10px', borderRadius: '4px' }}>
+                  Type: {typeFilter.join(' · ')}
+                </span>
+              )}
+              {supplierLabel && (
+                <span style={{ fontSize: '13px', fontWeight: 600, background: 'rgba(255,255,255,0.2)', padding: '3px 10px', borderRadius: '4px' }}>
+                  Supplier: {supplierLabel === '—' ? 'No supplier' : supplierLabel}
+                </span>
+              )}
+              {groupMode === 'supplier' && paymentFilter && (
+                <span style={{ fontSize: '13px', fontWeight: 600, background: 'rgba(255,255,255,0.2)', padding: '3px 10px', borderRadius: '4px' }}>
+                  {paymentFilter === 'paid' ? 'Paid' : 'Unpaid'}
+                </span>
+              )}
+            </span>
+          </div>
+
+          {/* ── PROJECT split table ── */}
+          {groupMode === 'project' && (
+            <table className="report-table" style={{ marginTop: '14px' }}>
+              <thead>
+                <tr>
+                  <th style={{ width: showPrice || showInvoice ? '14%' : '16%' }}>PROJECT No.</th>
+                  <th style={{ width: showPrice || showInvoice ? '16%' : '18%' }}>TYPE</th>
+                  <th style={{ width: showPrice || showInvoice ? '26%' : '32%' }}>PF CODE</th>
+                  <th style={{ width: showPrice || showInvoice ? '26%' : '34%' }}>ORDER TYPE</th>
+                  {report.template.statusOptions && <th style={{ width: '14%' }}>STATUS</th>}
+                  {showOrderedDate && <th style={{ width: '14%' }}>ORDERED DATE</th>}
+                  {showPrice && <th style={{ width: '18%' }}>PF PRICE</th>}
+                  {showInvoice && <th style={{ width: '18%' }}>INVOICE PRICE</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {report.grouped.length === 0 && (
+                  <tr><td colSpan={4 + (report.template.statusOptions ? 1 : 0) + (showOrderedDate ? 1 : 0) + (showPrice ? 1 : 0) + (showInvoice ? 1 : 0)} style={{ padding: '24px', color: '#9ca3af' }}>No records for this status.</td></tr>
+                )}
+                {report.grouped.map(g => {
+                  let projectCellRendered = false;
+                  return g.types.map(typeGroup =>
+                    typeGroup.rows.map((r, ri) => (
+                      <tr key={`${g.projectNo}-${typeGroup.type}-${ri}-${r.pfCode}`}>
+                        {!projectCellRendered && (() => { projectCellRendered = true; return (
+                          <td className="report-projno" rowSpan={g.total}>{g.projectNo}</td>
+                        ); })()}
+                        {ri === 0 && (
+                          <td className="report-type" rowSpan={typeGroup.rows.length}>{typeGroup.type}</td>
+                        )}
+                        <td className="left">{r.pfCode || '-'}</td>
+                        <td>{r.orderType || '-'}</td>
+                        {report.template.statusOptions && <td style={{ ...getStatusStyle(r.status), fontWeight: 700, fontSize: '11px' }}>{mapItemStatusToFrontend(r.status)}</td>}
+                        {showOrderedDate && <td>{r.orderedDate}</td>}
+                        {showPrice && <td style={{ fontWeight: 600 }}>{r.priceText}</td>}
+                        {showInvoice && <td style={{ fontWeight: 600 }}>{r.invoiceText}</td>}
+                      </tr>
+                    ))
+                  );
+                })}
+              </tbody>
+              {(showPrice || showInvoice) && report.grouped.length > 0 && (
+                <tfoot>
+                  <tr className="report-total">
+                    <td className="left" colSpan={4 + (report.template.statusOptions ? 1 : 0) + (showOrderedDate ? 1 : 0)}>TOTAL</td>
+                    {showPrice && <td>{totalText(report.totals.priceUsd, report.totals.priceTl)}</td>}
+                    {showInvoice && <td>{totalText(report.totals.invoiceUsd, report.totals.invoiceTl)}</td>}
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          )}
+
+          {/* ── SUPPLIER split table ── */}
+          {groupMode === 'supplier' && (
+            <table className="report-table" style={{ marginTop: '14px' }}>
+              <thead>
+                <tr>
+                  <th style={{ width: showPrice || showInvoice ? '20%' : '26%' }}>SUPPLIER</th>
+                  <th style={{ width: showPrice || showInvoice ? '22%' : '28%' }}>PF CODE</th>
+                  <th style={{ width: showPrice || showInvoice ? '14%' : '18%' }}>TYPE</th>
+                  {report.template.statusOptions && <th style={{ width: '12%' }}>STATUS</th>}
+                  {showOrderedDate && <th style={{ width: '12%' }}>ORDERED DATE</th>}
+                  {showPrice && <th style={{ width: '14%' }}>PF PRICE</th>}
+                  {showInvoice && <th style={{ width: '14%' }}>INVOICE PRICE</th>}
+                  {showPayment && <th style={{ width: showPrice || showInvoice ? '20%' : '28%' }}>PAYMENT</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {report.groupedBySupplier.length === 0 && (
+                  <tr><td colSpan={3 + (report.template.statusOptions ? 1 : 0) + (showOrderedDate ? 1 : 0) + (showPrice ? 1 : 0) + (showInvoice ? 1 : 0) + (showPayment ? 1 : 0)} style={{ padding: '24px', color: '#9ca3af' }}>No records for this status.</td></tr>
+                )}
+                {report.groupedBySupplier.map(g =>
+                  g.rows.map((r, ri) => (
+                    <tr key={`${g.supplier}-${ri}-${r.pfCode}`}>
+                      {ri === 0 && (
+                        <td className="report-supplier" rowSpan={g.rows.length}>{g.supplier}</td>
+                      )}
+                      <td className="left">{r.pfCode || '-'}</td>
+                      <td>{r.type}</td>
+                      {report.template.statusOptions && <td style={{ ...getStatusStyle(r.status), fontWeight: 700, fontSize: '11px' }}>{mapItemStatusToFrontend(r.status)}</td>}
+                      {showOrderedDate && <td>{r.orderedDate}</td>}
+                      {showPrice && <td style={{ fontWeight: 600 }}>{r.priceText}</td>}
+                      {showInvoice && <td style={{ fontWeight: 600 }}>{r.invoiceText}</td>}
+                      {showPayment && (
+                        <td className={r.payment.hasPrice ? (r.payment.fullyPaid ? 'pay-paid' : 'pay-unpaid') : ''}>
+                          {r.payment.text}
+                        </td>
+                      )}
+                    </tr>
+                  ))
+                )}
+              </tbody>
+              {report.groupedBySupplier.length > 0 && (
+                <tfoot>
+                  <tr className="report-total">
+                    <td className="left" colSpan={3 + (report.template.statusOptions ? 1 : 0) + (showOrderedDate ? 1 : 0)}>TOTAL</td>
+                    {showPrice && <td>{totalText(report.totals.priceUsd, report.totals.priceTl)}</td>}
+                    {showInvoice && <td>{totalText(report.totals.invoiceUsd, report.totals.invoiceTl)}</td>}
+                    {showPayment && (
+                      <td style={{ lineHeight: 1.5 }}>
+                        <div>Paid: {totalText(report.totals.paidUsd, report.totals.paidTl)}</div>
+                        <div>Due: {totalText(report.totals.remUsd, report.totals.remTl)}</div>
+                      </td>
+                    )}
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          )}
+
+          {/* ── GROUP split table (PF Groups: Group N → tier → project/type) ── */}
+          {groupMode === 'group' && (
+            <table className="report-table" style={{ marginTop: '14px' }}>
+              <thead>
+                <tr>
+                  <th style={{ width: '6%' }}>GROUP</th>
+                  <th style={{ width: '6%' }}>RANK</th>
+                  <th style={{ width: showPrice || showInvoice ? '14%' : '16%' }}>PROJECT No.</th>
+                  <th style={{ width: showPrice || showInvoice ? '14%' : '16%' }}>TYPE</th>
+                  <th style={{ width: showPrice || showInvoice ? '20%' : '26%' }}>PF CODE</th>
+                  <th style={{ width: showPrice || showInvoice ? '20%' : '26%' }}>ORDER TYPE</th>
+                  {report.template.statusOptions && <th style={{ width: '12%' }}>STATUS</th>}
+                  {showOrderedDate && <th style={{ width: '12%' }}>ORDERED DATE</th>}
+                  {showPrice && <th style={{ width: '16%' }}>PF PRICE</th>}
+                  {showInvoice && <th style={{ width: '16%' }}>INVOICE PRICE</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {report.groupedByGroup.length === 0 && (
+                  <tr><td colSpan={6 + (report.template.statusOptions ? 1 : 0) + (showOrderedDate ? 1 : 0) + (showPrice ? 1 : 0) + (showInvoice ? 1 : 0)} style={{ padding: '24px', color: '#9ca3af' }}>
+                    {report.rows.length > 0
+                      ? `None of the ${report.rows.length} items in this report belong to a PF Group yet. Add types to a group from the Projects page (project menu → Create Group).`
+                      : 'No grouped records for this status.'}
+                  </td></tr>
+                )}
+                {report.groupedByGroup.map(grp => {
+                  const groupRowCount = grp.tiers.reduce((n, t) => n + t.members.reduce((m, mem) => m + mem.rows.length, 0), 0);
+                  let groupCellRendered = false;
+                  return grp.tiers.map(tier => {
+                    const tierRowCount = tier.members.reduce((m, mem) => m + mem.rows.length, 0);
+                    let tierCellRendered = false;
+                    return tier.members.map(mem => mem.rows.map((r, ri) => (
+                      <tr key={`${grp.id}-${tier.rank}-${mem.projectNo}-${mem.typeLabel}-${ri}-${r.pfCode}`}>
+                        {!groupCellRendered && (() => { groupCellRendered = true; return (
+                          <td className="report-projno" rowSpan={groupRowCount}>Group {grp.number}</td>
+                        ); })()}
+                        {!tierCellRendered && (() => { tierCellRendered = true; return (
+                          <td className="report-type" rowSpan={tierRowCount}>{tier.rank}</td>
+                        ); })()}
+                        {ri === 0 && (
+                          <>
+                            <td className="report-type" rowSpan={mem.rows.length}>{mem.projectNo}</td>
+                            <td className="report-type" rowSpan={mem.rows.length}>{mem.typeLabel}</td>
+                          </>
+                        )}
+                        <td className="left">{r.pfCode || '-'}</td>
+                        <td>{r.orderType || '-'}</td>
+                        {report.template.statusOptions && <td style={{ ...getStatusStyle(r.status), fontWeight: 700, fontSize: '11px' }}>{mapItemStatusToFrontend(r.status)}</td>}
+                        {showOrderedDate && <td>{r.orderedDate}</td>}
+                        {showPrice && <td style={{ fontWeight: 600 }}>{r.priceText}</td>}
+                        {showInvoice && <td style={{ fontWeight: 600 }}>{r.invoiceText}</td>}
+                      </tr>
+                    )));
+                  });
+                })}
+              </tbody>
+              {(showPrice || showInvoice) && report.groupedByGroup.length > 0 && (
+                <tfoot>
+                  <tr className="report-total">
+                    <td className="left" colSpan={6 + (report.template.statusOptions ? 1 : 0) + (showOrderedDate ? 1 : 0)}>TOTAL</td>
+                    {showPrice && <td>{totalText(report.totals.priceUsd, report.totals.priceTl)}</td>}
+                    {showInvoice && <td>{totalText(report.totals.invoiceUsd, report.totals.invoiceTl)}</td>}
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          )}
+        </div>
+  );
+
+  const PAGE_BREAK: React.CSSProperties = { breakBefore: 'page', pageBreakBefore: 'always', marginTop: '28px' };
+  const SAME_PAGE: React.CSSProperties = { marginTop: '28px', breakInside: 'auto' };
+
 
   return (
     <div className="reports-page" style={{ padding: '20px', maxWidth: '1600px', margin: '0 auto' }}>
@@ -525,7 +791,7 @@ const Reports: React.FC = () => {
           const tmpl = REPORT_TEMPLATES.find(t => t.key === selectedTemplate);
           if (!tmpl?.statusOptions) return null;
           const options = tmpl.statusOptions;
-          const countOf = (st: string) => allItems.filter(e => e.status === st && (e.item.pfCode || '').trim()).length;
+          const countOf = (st: string) => allItems.filter(e => sourceFilter.includes(e.source) && e.status === st && (e.item.pfCode || '').trim()).length;
           const chip = (key: string, label: string, active: boolean, onClick: () => void, colors?: { backgroundColor: string; color: string }) => {
             const colored = active && colors && colors.backgroundColor !== 'white';
             return (
@@ -590,19 +856,92 @@ const Reports: React.FC = () => {
               </button>
             );
           })}
+
+          {/* Layout of the Project view when no supplier is picked */}
+          {groupMode === 'project' && !supplierFilter && (
+            <>
+              <span style={{ fontSize: '13px', color: '#374151', fontWeight: 600, marginLeft: '16px' }}>Layout:</span>
+              {([['bySupplier', 'Supplier by supplier'], ['mixed', 'Mixed (by project)']] as const).map(([key, label]) => {
+                const active = projectLayout === key;
+                return (
+                  <button
+                    key={key}
+                    onClick={() => setProjectLayout(key)}
+                    style={{
+                      padding: '6px 14px', borderRadius: '6px', fontSize: '13px', cursor: 'pointer',
+                      border: active ? '2px solid #1f2937' : '1px solid #d1d5db',
+                      background: active ? '#1f2937' : '#fff',
+                      color: active ? '#fff' : '#374151',
+                      fontWeight: active ? 700 : 500,
+                    }}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </>
+          )}
         </div>
 
-        {/* Type filter + payment filter + print */}
+        {/* Source: Projects / Missing & Extra / Direct Order — any combination (at least one) */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
+          <span style={{ fontSize: '13px', color: '#374151', fontWeight: 600 }}>Source:</span>
+          {([['P', 'Projects'], ['ME', 'Missing & Extra'], ['DO', 'Direct Order']] as const).map(([key, label]) => {
+            const active = sourceFilter.includes(key);
+            return (
+              <button
+                key={key}
+                onClick={() => setSourceFilter(prev => {
+                  if (prev.includes(key)) return prev.length === 1 ? prev : prev.filter(x => x !== key);
+                  return [...prev, key];
+                })}
+                title={active && sourceFilter.length === 1 ? 'At least one source must stay selected' : undefined}
+                style={{
+                  padding: '6px 14px', borderRadius: '6px', fontSize: '13px', cursor: 'pointer',
+                  border: active ? '2px solid #1f2937' : '1px solid #d1d5db',
+                  background: active ? '#1f2937' : '#fff',
+                  color: active ? '#fff' : '#374151',
+                  fontWeight: active ? 700 : 500,
+                }}
+              >
+                {active ? '✓ ' : ''}{label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Type: any mix of types (none picked = all types) */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '12px' }}>
+          <span style={{ fontSize: '13px', color: '#374151', fontWeight: 600 }}>Type:</span>
+          {[{ key: '', label: 'All Types' }, ...availableTypes.map(t => ({ key: t, label: t }))].map(({ key, label }) => {
+            const active = key === '' ? typeFilter.length === 0 : typeFilter.includes(key);
+            return (
+              <button
+                key={key || '__all'}
+                onClick={() => {
+                  if (key === '') { setTypeFilter([]); return; }
+                  setTypeFilter(prev => {
+                    const next = prev.includes(key) ? prev.filter(x => x !== key) : [...prev, key];
+                    // picking every type is the same as "All Types"
+                    return next.length === availableTypes.length ? [] : next;
+                  });
+                }}
+                style={{
+                  padding: '6px 14px', borderRadius: '6px', fontSize: '13px', cursor: 'pointer',
+                  border: active ? '2px solid #1f2937' : '1px solid #d1d5db',
+                  background: active ? '#1f2937' : '#fff',
+                  color: active ? '#fff' : '#374151',
+                  fontWeight: active ? 700 : 500,
+                }}
+              >
+                {active && key !== '' ? '✓ ' : ''}{label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Supplier + payment filter + print */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-          <label style={{ fontSize: '13px', color: '#374151', fontWeight: 600 }}>Type:</label>
-          <select
-            value={typeFilter}
-            onChange={e => setTypeFilter(e.target.value)}
-            style={{ height: '36px', padding: '0 10px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '14px', minWidth: '160px' }}
-          >
-            <option value="">All Types</option>
-            {availableTypes.map(t => <option key={t} value={t}>{t}</option>)}
-          </select>
 
           {/* Searchable supplier dropdown (type to search or pick) */}
           <label style={{ fontSize: '13px', color: '#374151', fontWeight: 600 }}>Supplier:</label>
@@ -724,7 +1063,7 @@ const Reports: React.FC = () => {
             <img src={trustLogo} alt="Trust Lines" style={{ height: '150px', width: 'auto', maxWidth: '340px', objectFit: 'contain' }} />
             <div style={{ textAlign: 'center', flex: 1 }}>
               <div style={{ fontSize: '13px', letterSpacing: '1px', color: '#374151', fontWeight: 700 }}>
-                {typeFilter ? typeFilter.toUpperCase() : availableTypes.map(t => t.toUpperCase()).join(' | ') || 'ALL TYPES'}
+                {typeFilter.length > 0 ? typeFilter.map(t => t.toUpperCase()).join(' | ') : availableTypes.map(t => t.toUpperCase()).join(' | ') || 'ALL TYPES'}
               </div>
             </div>
             <div style={{ textAlign: 'right', fontSize: '13px', fontWeight: 700, color: '#111' }}>
@@ -733,228 +1072,19 @@ const Reports: React.FC = () => {
           </div>
 
           {/* One section per active report (1 for single, 4 for "All (Combined)") */}
-          {(selectedTemplate === 'all' ? reports.filter(r => r.shownRowCount > 0) : reports).map((report, idx) => (
-            <div
-              key={report.template.key}
-              className="report-section"
-              style={idx > 0 ? { breakBefore: 'page', pageBreakBefore: 'always', marginTop: '28px' } : undefined}
-            >
-              {/* Status banner */}
-              <div style={{
-                marginTop: '14px',
-                background: report.template.color,
-                color: '#fff',
-                borderRadius: '4px',
-                padding: '10px 16px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}>
-                <span style={{ fontWeight: 800, fontSize: '16px', letterSpacing: '.5px' }}>{report.template.label}</span>
-                <span style={{ display: 'flex', gap: '8px' }}>
-                  {selectedTemplate !== 'all' && report.template.statusOptions && statusFilter.length > 0 && (
-                    <span style={{ fontSize: '13px', fontWeight: 600, background: 'rgba(255,255,255,0.2)', padding: '3px 10px', borderRadius: '4px' }}>
-                      {statusFilter.map(st => mapItemStatusToFrontend(st)).join(' · ')}
-                    </span>
-                  )}
-                  {typeFilter && (
-                    <span style={{ fontSize: '13px', fontWeight: 600, background: 'rgba(255,255,255,0.2)', padding: '3px 10px', borderRadius: '4px' }}>
-                      Type: {typeFilter}
-                    </span>
-                  )}
-                  {supplierFilter && (
-                    <span style={{ fontSize: '13px', fontWeight: 600, background: 'rgba(255,255,255,0.2)', padding: '3px 10px', borderRadius: '4px' }}>
-                      Supplier: {supplierFilter}
-                    </span>
-                  )}
-                  {groupMode === 'supplier' && paymentFilter && (
-                    <span style={{ fontSize: '13px', fontWeight: 600, background: 'rgba(255,255,255,0.2)', padding: '3px 10px', borderRadius: '4px' }}>
-                      {paymentFilter === 'paid' ? 'Paid' : 'Unpaid'}
-                    </span>
-                  )}
-                </span>
+          {useSupplierBlocks && supplierBlocks.length > 0 ? (
+            // One block per supplier: its sections flow on together, each new supplier starts a new page
+            supplierBlocks.map((block, bIdx) => (
+              <div key={block.supplier} className="report-supplier-block" style={bIdx > 0 ? PAGE_BREAK : undefined}>
+                {block.reports.map((report, idx) => renderSection(report, `${block.supplier}-${report.template.key}`, idx > 0 ? SAME_PAGE : undefined, block.supplier))}
               </div>
-
-              {/* ── PROJECT split table ── */}
-              {groupMode === 'project' && (
-                <table className="report-table" style={{ marginTop: '14px' }}>
-                  <thead>
-                    <tr>
-                      <th style={{ width: showPrice || showInvoice ? '14%' : '16%' }}>PROJECT No.</th>
-                      <th style={{ width: showPrice || showInvoice ? '16%' : '18%' }}>TYPE</th>
-                      <th style={{ width: showPrice || showInvoice ? '26%' : '32%' }}>PF CODE</th>
-                      <th style={{ width: showPrice || showInvoice ? '26%' : '34%' }}>ORDER TYPE</th>
-                      {report.template.statusOptions && <th style={{ width: '14%' }}>STATUS</th>}
-                      {showOrderedDate && <th style={{ width: '14%' }}>ORDERED DATE</th>}
-                      {showPrice && <th style={{ width: '18%' }}>PF PRICE</th>}
-                      {showInvoice && <th style={{ width: '18%' }}>INVOICE PRICE</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {report.grouped.length === 0 && (
-                      <tr><td colSpan={4 + (report.template.statusOptions ? 1 : 0) + (showOrderedDate ? 1 : 0) + (showPrice ? 1 : 0) + (showInvoice ? 1 : 0)} style={{ padding: '24px', color: '#9ca3af' }}>No records for this status.</td></tr>
-                    )}
-                    {report.grouped.map(g => {
-                      let projectCellRendered = false;
-                      return g.types.map(typeGroup =>
-                        typeGroup.rows.map((r, ri) => (
-                          <tr key={`${g.projectNo}-${typeGroup.type}-${ri}-${r.pfCode}`}>
-                            {!projectCellRendered && (() => { projectCellRendered = true; return (
-                              <td className="report-projno" rowSpan={g.total}>{g.projectNo}</td>
-                            ); })()}
-                            {ri === 0 && (
-                              <td className="report-type" rowSpan={typeGroup.rows.length}>{typeGroup.type}</td>
-                            )}
-                            <td className="left">{r.pfCode || '-'}</td>
-                            <td>{r.orderType || '-'}</td>
-                            {report.template.statusOptions && <td style={{ ...getStatusStyle(r.status), fontWeight: 700, fontSize: '11px' }}>{mapItemStatusToFrontend(r.status)}</td>}
-                            {showOrderedDate && <td>{r.orderedDate}</td>}
-                            {showPrice && <td style={{ fontWeight: 600 }}>{r.priceText}</td>}
-                            {showInvoice && <td style={{ fontWeight: 600 }}>{r.invoiceText}</td>}
-                          </tr>
-                        ))
-                      );
-                    })}
-                  </tbody>
-                  {(showPrice || showInvoice) && report.grouped.length > 0 && (
-                    <tfoot>
-                      <tr className="report-total">
-                        <td className="left" colSpan={4 + (report.template.statusOptions ? 1 : 0) + (showOrderedDate ? 1 : 0)}>TOTAL</td>
-                        {showPrice && <td>{totalText(report.totals.priceUsd, report.totals.priceTl)}</td>}
-                        {showInvoice && <td>{totalText(report.totals.invoiceUsd, report.totals.invoiceTl)}</td>}
-                      </tr>
-                    </tfoot>
-                  )}
-                </table>
-              )}
-
-              {/* ── SUPPLIER split table ── */}
-              {groupMode === 'supplier' && (
-                <table className="report-table" style={{ marginTop: '14px' }}>
-                  <thead>
-                    <tr>
-                      <th style={{ width: showPrice || showInvoice ? '20%' : '26%' }}>SUPPLIER</th>
-                      <th style={{ width: showPrice || showInvoice ? '22%' : '28%' }}>PF CODE</th>
-                      <th style={{ width: showPrice || showInvoice ? '14%' : '18%' }}>TYPE</th>
-                      {report.template.statusOptions && <th style={{ width: '12%' }}>STATUS</th>}
-                      {showOrderedDate && <th style={{ width: '12%' }}>ORDERED DATE</th>}
-                      {showPrice && <th style={{ width: '14%' }}>PF PRICE</th>}
-                      {showInvoice && <th style={{ width: '14%' }}>INVOICE PRICE</th>}
-                      {showPayment && <th style={{ width: showPrice || showInvoice ? '20%' : '28%' }}>PAYMENT</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {report.groupedBySupplier.length === 0 && (
-                      <tr><td colSpan={3 + (report.template.statusOptions ? 1 : 0) + (showOrderedDate ? 1 : 0) + (showPrice ? 1 : 0) + (showInvoice ? 1 : 0) + (showPayment ? 1 : 0)} style={{ padding: '24px', color: '#9ca3af' }}>No records for this status.</td></tr>
-                    )}
-                    {report.groupedBySupplier.map(g =>
-                      g.rows.map((r, ri) => (
-                        <tr key={`${g.supplier}-${ri}-${r.pfCode}`}>
-                          {ri === 0 && (
-                            <td className="report-supplier" rowSpan={g.rows.length}>{g.supplier}</td>
-                          )}
-                          <td className="left">{r.pfCode || '-'}</td>
-                          <td>{r.type}</td>
-                          {report.template.statusOptions && <td style={{ ...getStatusStyle(r.status), fontWeight: 700, fontSize: '11px' }}>{mapItemStatusToFrontend(r.status)}</td>}
-                          {showOrderedDate && <td>{r.orderedDate}</td>}
-                          {showPrice && <td style={{ fontWeight: 600 }}>{r.priceText}</td>}
-                          {showInvoice && <td style={{ fontWeight: 600 }}>{r.invoiceText}</td>}
-                          {showPayment && (
-                            <td className={r.payment.hasPrice ? (r.payment.fullyPaid ? 'pay-paid' : 'pay-unpaid') : ''}>
-                              {r.payment.text}
-                            </td>
-                          )}
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                  {report.groupedBySupplier.length > 0 && (
-                    <tfoot>
-                      <tr className="report-total">
-                        <td className="left" colSpan={3 + (report.template.statusOptions ? 1 : 0) + (showOrderedDate ? 1 : 0)}>TOTAL</td>
-                        {showPrice && <td>{totalText(report.totals.priceUsd, report.totals.priceTl)}</td>}
-                        {showInvoice && <td>{totalText(report.totals.invoiceUsd, report.totals.invoiceTl)}</td>}
-                        {showPayment && (
-                          <td style={{ lineHeight: 1.5 }}>
-                            <div>Paid: {totalText(report.totals.paidUsd, report.totals.paidTl)}</div>
-                            <div>Due: {totalText(report.totals.remUsd, report.totals.remTl)}</div>
-                          </td>
-                        )}
-                      </tr>
-                    </tfoot>
-                  )}
-                </table>
-              )}
-
-              {/* ── GROUP split table (PF Groups: Group N → tier → project/type) ── */}
-              {groupMode === 'group' && (
-                <table className="report-table" style={{ marginTop: '14px' }}>
-                  <thead>
-                    <tr>
-                      <th style={{ width: '6%' }}>GROUP</th>
-                      <th style={{ width: '6%' }}>RANK</th>
-                      <th style={{ width: showPrice || showInvoice ? '14%' : '16%' }}>PROJECT No.</th>
-                      <th style={{ width: showPrice || showInvoice ? '14%' : '16%' }}>TYPE</th>
-                      <th style={{ width: showPrice || showInvoice ? '20%' : '26%' }}>PF CODE</th>
-                      <th style={{ width: showPrice || showInvoice ? '20%' : '26%' }}>ORDER TYPE</th>
-                      {report.template.statusOptions && <th style={{ width: '12%' }}>STATUS</th>}
-                      {showOrderedDate && <th style={{ width: '12%' }}>ORDERED DATE</th>}
-                      {showPrice && <th style={{ width: '16%' }}>PF PRICE</th>}
-                      {showInvoice && <th style={{ width: '16%' }}>INVOICE PRICE</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {report.groupedByGroup.length === 0 && (
-                      <tr><td colSpan={6 + (report.template.statusOptions ? 1 : 0) + (showOrderedDate ? 1 : 0) + (showPrice ? 1 : 0) + (showInvoice ? 1 : 0)} style={{ padding: '24px', color: '#9ca3af' }}>
-                        {report.rows.length > 0
-                          ? `None of the ${report.rows.length} items in this report belong to a PF Group yet. Add types to a group from the Projects page (project menu → Create Group).`
-                          : 'No grouped records for this status.'}
-                      </td></tr>
-                    )}
-                    {report.groupedByGroup.map(grp => {
-                      const groupRowCount = grp.tiers.reduce((n, t) => n + t.members.reduce((m, mem) => m + mem.rows.length, 0), 0);
-                      let groupCellRendered = false;
-                      return grp.tiers.map(tier => {
-                        const tierRowCount = tier.members.reduce((m, mem) => m + mem.rows.length, 0);
-                        let tierCellRendered = false;
-                        return tier.members.map(mem => mem.rows.map((r, ri) => (
-                          <tr key={`${grp.id}-${tier.rank}-${mem.projectNo}-${mem.typeLabel}-${ri}-${r.pfCode}`}>
-                            {!groupCellRendered && (() => { groupCellRendered = true; return (
-                              <td className="report-projno" rowSpan={groupRowCount}>Group {grp.number}</td>
-                            ); })()}
-                            {!tierCellRendered && (() => { tierCellRendered = true; return (
-                              <td className="report-type" rowSpan={tierRowCount}>{tier.rank}</td>
-                            ); })()}
-                            {ri === 0 && (
-                              <>
-                                <td className="report-type" rowSpan={mem.rows.length}>{mem.projectNo}</td>
-                                <td className="report-type" rowSpan={mem.rows.length}>{mem.typeLabel}</td>
-                              </>
-                            )}
-                            <td className="left">{r.pfCode || '-'}</td>
-                            <td>{r.orderType || '-'}</td>
-                            {report.template.statusOptions && <td style={{ ...getStatusStyle(r.status), fontWeight: 700, fontSize: '11px' }}>{mapItemStatusToFrontend(r.status)}</td>}
-                            {showOrderedDate && <td>{r.orderedDate}</td>}
-                            {showPrice && <td style={{ fontWeight: 600 }}>{r.priceText}</td>}
-                            {showInvoice && <td style={{ fontWeight: 600 }}>{r.invoiceText}</td>}
-                          </tr>
-                        )));
-                      });
-                    })}
-                  </tbody>
-                  {(showPrice || showInvoice) && report.groupedByGroup.length > 0 && (
-                    <tfoot>
-                      <tr className="report-total">
-                        <td className="left" colSpan={6 + (report.template.statusOptions ? 1 : 0) + (showOrderedDate ? 1 : 0)}>TOTAL</td>
-                        {showPrice && <td>{totalText(report.totals.priceUsd, report.totals.priceTl)}</td>}
-                        {showInvoice && <td>{totalText(report.totals.invoiceUsd, report.totals.invoiceTl)}</td>}
-                      </tr>
-                    </tfoot>
-                  )}
-                </table>
-              )}
-            </div>
-          ))}
+            ))
+          ) : (
+            (selectedTemplate === 'all' ? reports.filter(r => r.shownRowCount > 0) : reports).map((report, idx) =>
+              // A single picked supplier keeps its sections together; other views keep one section per page
+              renderSection(report, report.template.key, idx > 0 ? (supplierFilter ? SAME_PAGE : PAGE_BREAK) : undefined, supplierFilter),
+            )
+          )}
 
           {/* ── COMBINED GRAND TOTAL (all templates together) ── */}
           {selectedTemplate === 'all' && (() => {

@@ -20,7 +20,11 @@ const HalfAssignmentToolbar: React.FC<HalfAssignmentToolbarProps> = ({
   onAssign,
   onAssigned,
 }) => {
-  const [year, setYear] = useState<number>(new Date().getFullYear());
+  const currentYear = new Date().getFullYear();
+  const [year, setYear] = useState<number>(currentYear);
+  // Quick picks: last year → three years ahead; any other year can still be typed
+  const yearOptions = [currentYear - 1, currentYear, currentYear + 1, currentYear + 2];
+  const [customYear, setCustomYear] = useState<string>('');
   const [isAssigning, setIsAssigning] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -90,29 +94,52 @@ const HalfAssignmentToolbar: React.FC<HalfAssignmentToolbarProps> = ({
 
       <div style={{ width: '1px', height: '20px', backgroundColor: '#e5e7eb' }} />
 
-      <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: '#6b7280' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: '#6b7280' }}>
         Year
+        {yearOptions.map(y => {
+          const active = y === year;
+          return (
+            <button
+              key={y}
+              type="button"
+              onClick={() => { setYear(y); setCustomYear(''); }}
+              style={{
+                height: '30px', padding: '0 10px', borderRadius: '6px', fontSize: '13px', cursor: 'pointer',
+                border: active ? '2px solid #1f2937' : '1px solid #d1d5db',
+                background: active ? '#1f2937' : '#fff',
+                color: active ? '#fff' : '#374151',
+                fontWeight: active ? 700 : 500,
+              }}
+            >
+              {y}
+            </button>
+          );
+        })}
         <input
-          type="number"
-          value={year}
-          onChange={e => setYear(parseInt(e.target.value, 10) || new Date().getFullYear())}
+          type="text"
+          inputMode="numeric"
+          placeholder="Other"
+          value={customYear}
+          onChange={e => {
+            const v = e.target.value.replace(/\D/g, '').slice(0, 4);
+            setCustomYear(v);
+            if (v.length === 4) setYear(parseInt(v, 10));
+          }}
+          onBlur={() => { if (customYear.length !== 4) setCustomYear(''); }}
+          title="Type another year (4 digits)"
           style={{
-            width: '70px',
-            height: '30px',
-            padding: '0 8px',
-            border: '1px solid #d1d5db',
-            borderRadius: '6px',
-            fontSize: '13px',
+            width: '64px', height: '30px', padding: '0 8px', borderRadius: '6px', fontSize: '13px',
+            border: customYear.length === 4 && !yearOptions.includes(year) ? '2px solid #1f2937' : '1px solid #d1d5db',
           }}
         />
-      </label>
+      </div>
 
       <button
         onClick={() => handleAssign('FIRST_HALF')}
         disabled={!hasSelection || isAssigning}
         style={{ ...buttonBaseStyle, backgroundColor: '#dbeafe', color: '#1d4ed8' }}
       >
-        Assign to First Half
+        Assign to {year} First Half
       </button>
 
       <button
@@ -120,7 +147,7 @@ const HalfAssignmentToolbar: React.FC<HalfAssignmentToolbarProps> = ({
         disabled={!hasSelection || isAssigning}
         style={{ ...buttonBaseStyle, backgroundColor: '#dcfce7', color: '#15803d' }}
       >
-        Assign to Second Half
+        Assign to {year} Second Half
       </button>
 
       <button

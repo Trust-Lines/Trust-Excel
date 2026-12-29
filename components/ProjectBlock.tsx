@@ -2874,6 +2874,26 @@ const ProjectBlock: React.FC<ProjectBlockProps> = ({ mode = 'projects', project,
                         </span>
                       );
                     })()}
+                    {/* Assigned year / half (set from the half-assignment toolbar) */}
+                    {project.halfYear && project.halfOfYear && (
+                      <span
+                        title={`Assigned to ${project.halfYear} ${project.halfOfYear === 'FIRST_HALF' ? 'First Half' : 'Second Half'}`}
+                        style={{
+                          background: project.halfOfYear === 'FIRST_HALF' ? '#1d4ed8' : '#15803d',
+                          color: '#fff',
+                          fontSize: '10px',
+                          fontWeight: 700,
+                          letterSpacing: '0.3px',
+                          padding: '2px 7px',
+                          borderRadius: '999px',
+                          textShadow: 'none',
+                          whiteSpace: 'nowrap',
+                          border: '1px solid rgba(255,255,255,0.6)',
+                        }}
+                      >
+                        {project.halfYear} · {project.halfOfYear === 'FIRST_HALF' ? '1st Half' : '2nd Half'}
+                      </span>
+                    )}
                   </span>
                 </div>
 

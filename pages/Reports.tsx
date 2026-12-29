@@ -756,6 +756,9 @@ const Reports: React.FC = () => {
           .report-sheet { position: absolute; left: 0; top: 0; width: 100%; box-shadow: none !important; border: none !important; padding: 0 !important; }
           .no-print { display: none !important; }
         }
+        .report-frame { width: 100%; border-collapse: collapse; }
+        .report-frame > thead > tr > td, .report-frame > tbody > tr > td { padding: 0; border: none; vertical-align: top; text-align: left; }
+        .report-frame > thead > tr > td { padding-bottom: 4px; }
         .report-table { width: 100%; border-collapse: collapse; font-size: 12px; }
         .report-table th, .report-table td {
           border: 1px solid #333; padding: 6px 8px; text-align: center; vertical-align: middle;
@@ -1123,6 +1126,11 @@ const Reports: React.FC = () => {
             boxShadow: '0 1px 3px rgba(0,0,0,0.1)',
           }}
         >
+          {/* Print frame: the header sits in <thead>, which browsers repeat at the top of every printed page */}
+          <table className="report-frame">
+            <thead>
+              <tr>
+                <td>
           {/* Header: logo · title · date */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', borderBottom: '2px solid #111', paddingBottom: '12px' }}>
             <img src={trustLogo} alt="Trust Lines" style={{ height: '150px', width: 'auto', maxWidth: '340px', objectFit: 'contain' }} />
@@ -1135,6 +1143,12 @@ const Reports: React.FC = () => {
               DATE: {todayStr()}
             </div>
           </div>
+                </td>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
 
           {/* One section per active report (1 for single, 4 for "All (Combined)") */}
           {useSupplierBlocks && supplierBlocks.length > 0 ? (
@@ -1202,6 +1216,10 @@ const Reports: React.FC = () => {
               </div>
             );
           })()}
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       )}
     </div>

@@ -181,7 +181,16 @@ const Reports: React.FC = () => {
   // All on-board items flattened once (across the three sources)
   const [allItems, setAllItems] = useState<Array<{ source: 'P' | 'ME' | 'DO'; projectNo: string; status: string; item: any; projectId?: string; half: string }>>([]);
 
-  const [selectedTemplate, setSelectedTemplate] = useState<string>('on_hold');
+  // Any mix of report templates; more than one = combined view (each in its own section)
+  const [selectedTemplates, setSelectedTemplates] = useState<string[]>(['on_hold']);
+  const templatesKey = selectedTemplates.join(',');
+  const isAllTemplates = selectedTemplates.length === REPORT_TEMPLATES.length;
+  // 'all' = combined (2+ templates); otherwise the one selected key
+  const selectedTemplate = selectedTemplates.length > 1 ? 'all' : selectedTemplates[0];
+  const toggleTemplate = (key: string) => setSelectedTemplates(prev => {
+    if (prev.includes(key)) return prev.length === 1 ? prev : prev.filter(k => k !== key);
+    return REPORT_TEMPLATES.map(t => t.key).filter(k => k === key || prev.includes(k)); // keep template order
+  });
   const [typeFilter, setTypeFilter] = useState<string[]>([]); // [] = all types; any mix of types otherwise
   const [showPrice, setShowPrice] = useState<boolean>(true); // PF Price column visibility
   const [showInvoice, setShowInvoice] = useState<boolean>(true); // Invoice Price column visibility
@@ -206,9 +215,7 @@ const Reports: React.FC = () => {
   useEffect(() => { if (!canSeeInvoice && showInvoice) setShowInvoice(false); }, [canSeeInvoice, showInvoice]);
 
   // 'all' renders every template (combined PDF); otherwise the single selected one
-  const activeTemplates = selectedTemplate === 'all'
-    ? REPORT_TEMPLATES
-    : REPORT_TEMPLATES.filter(t => t.key === selectedTemplate);
+  const activeTemplates = REPORT_TEMPLATES.filter(t => selectedTemplates.includes(t.key));
 
   // ── Load data from the three sources ──
   useEffect(() => {
@@ -405,7 +412,7 @@ const Reports: React.FC = () => {
   };
   type BuiltReport = ReturnType<typeof summarize>;
 
-  const reportDeps = [allItems, selectedTemplate, typeFilter, groupMode, paymentFilter, supplierFilter, pfGroups, statusFilter, sourceFilter, halfFilter];
+  const reportDeps = [allItems, templatesKey, typeFilter, groupMode, paymentFilter, supplierFilter, pfGroups, statusFilter, sourceFilter, halfFilter];
 
   // One report per active template (1 for a single selection, 4 for "all")
   const reports = useMemo(
@@ -456,7 +463,7 @@ const Reports: React.FC = () => {
       if (ai !== -1) return -1; if (bi !== -1) return 1;
       return a.localeCompare(b);
     });
-  }, [allItems, selectedTemplate, sourceFilter]);
+  }, [allItems, templatesKey, sourceFilter]);
 
   // Distinct suppliers available for the supplier dropdown (across active templates)
   const availableSuppliers = useMemo(() => {
@@ -470,10 +477,11 @@ const Reports: React.FC = () => {
       if (s && s !== '—') set.add(s);
     }
     return [...set].sort((a, b) => a.localeCompare(b));
-  }, [allItems, selectedTemplate, sourceFilter]);
+  }, [allItems, templatesKey, sourceFilter]);
 
   // Reset type filter when switching template (types differ)
-  useEffect(() => { setTypeFilter([]); setStatusFilter([]); }, [selectedTemplate]);
+  // Sub-status picks belong to a single template; unavailable types are pruned below
+  useEffect(() => { setStatusFilter([]); }, [templatesKey]);
   // Drop picked halves that no longer exist (e.g. after changing Source)
   useEffect(() => {
     setHalfFilter(prev => {
@@ -774,11 +782,11 @@ const Reports: React.FC = () => {
         {/* Template buttons */}
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '14px' }}>
           {REPORT_TEMPLATES.map(t => {
-            const active = t.key === selectedTemplate;
+            const active = selectedTemplates.includes(t.key);
             return (
               <button
                 key={t.key}
-                onClick={() => setSelectedTemplate(t.key)}
+                onClick={() => toggleTemplate(t.key)}
                 style={{
                   padding: '8px 16px',
                   borderRadius: '8px',
@@ -796,14 +804,14 @@ const Reports: React.FC = () => {
           })}
           {/* Combined: all four reports in one PDF, each in its own section */}
           <button
-            onClick={() => setSelectedTemplate('all')}
+            onClick={() => setSelectedTemplates(REPORT_TEMPLATES.map(t => t.key))}
             style={{
               padding: '8px 16px',
               borderRadius: '8px',
-              border: selectedTemplate === 'all' ? '2px solid #1f2937' : '1px dashed #9ca3af',
-              background: selectedTemplate === 'all' ? '#1f2937' : '#fff',
-              color: selectedTemplate === 'all' ? '#fff' : '#374151',
-              fontWeight: selectedTemplate === 'all' ? 700 : 500,
+              border: isAllTemplates ? '2px solid #1f2937' : '1px dashed #9ca3af',
+              background: isAllTemplates ? '#1f2937' : '#fff',
+              color: isAllTemplates ? '#fff' : '#374151',
+              fontWeight: isAllTemplates ? 700 : 500,
               fontSize: '14px',
               cursor: 'pointer',
             }}
@@ -814,7 +822,7 @@ const Reports: React.FC = () => {
 
         {/* Sub-status picker for mixed-status reports (e.g. On Hold → Hold T / Hold PM / Hold Books) */}
         {(() => {
-          const tmpl = REPORT_TEMPLATES.find(t => t.key === selectedTemplate);
+          const tmpl = selectedTemplate === 'all' ? undefined : REPORT_TEMPLATES.find(t => t.key === selectedTemplate);
           if (!tmpl?.statusOptions) return null;
           const options = tmpl.statusOptions;
           const countOf = (st: string) => allItems.filter(e => sourceFilter.includes(e.source) && e.status === st && (e.item.pfCode || '').trim()).length;

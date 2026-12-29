@@ -9,6 +9,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useColumnPermissions } from '../hooks/useColumnPermissions';
 import { formatDateCell } from '../lib/dateUtils';
 import { getPfGroups, PfGroup, tiersOfGroup } from '../lib/pf-groups';
+import { formatHalfToken } from '../components/FilterBar';
 import trustLogo from '../src/Trust_Lines-DSB-Black.png';
 
 /* ============================================================================
@@ -178,7 +179,7 @@ const Reports: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   // All on-board items flattened once (across the three sources)
-  const [allItems, setAllItems] = useState<Array<{ source: 'P' | 'ME' | 'DO'; projectNo: string; status: string; item: any; projectId?: string }>>([]);
+  const [allItems, setAllItems] = useState<Array<{ source: 'P' | 'ME' | 'DO'; projectNo: string; status: string; item: any; projectId?: string; half: string }>>([]);
 
   const [selectedTemplate, setSelectedTemplate] = useState<string>('on_hold');
   const [typeFilter, setTypeFilter] = useState<string[]>([]); // [] = all types; any mix of types otherwise
@@ -194,6 +195,8 @@ const Reports: React.FC = () => {
   // Which boards to include — any combination of Projects / Missing & Extra / Direct Order
   const [sourceFilter, setSourceFilter] = useState<Array<'P' | 'ME' | 'DO'>>(['P', 'ME', 'DO']);
   // Group by Project with no supplier picked: one block per supplier (default) or everything mixed by project
+  // Project year/half assignment — [] = any; otherwise any mix of "2027:FIRST_HALF"-style tokens / "UNASSIGNED"
+  const [halfFilter, setHalfFilter] = useState<string[]>([]);
   const [projectLayout, setProjectLayout] = useState<'bySupplier' | 'mixed'>('bySupplier');
 
   // Force the price/invoice toggles off (and keep them off) for roles that don't have
@@ -224,12 +227,14 @@ const Reports: React.FC = () => {
         ]);
         if (!alive) return;
 
-        const flat: Array<{ source: 'P' | 'ME' | 'DO'; projectNo: string; status: string; item: any; projectId?: string }> = [];
+        // Year/half assignment of the parent project → filter token ("2027:FIRST_HALF" or "UNASSIGNED")
+        const halfToken = (p: any) => (p?.halfYear && p?.halfOfYear ? `${p.halfYear}:${p.halfOfYear}` : 'UNASSIGNED');
+        const flat: Array<{ source: 'P' | 'ME' | 'DO'; projectNo: string; status: string; item: any; projectId?: string; half: string }> = [];
 
         // Projects
         (projectsResp.data || []).forEach((project: any) => {
           (project.items || []).forEach((item: any) => {
-            flat.push({ source: 'P', projectNo: String(project.projectNo), status: item.status || '', item, projectId: item.projectId || project.id });
+            flat.push({ source: 'P', projectNo: String(project.projectNo), status: item.status || '', item, projectId: item.projectId || project.id, half: halfToken(project) });
           });
         });
 
@@ -237,7 +242,7 @@ const Reports: React.FC = () => {
         Object.values(meCases || {}).forEach((cases: any) => {
           (cases || []).forEach((meCase: any) => {
             (meCase.items || []).forEach((item: any) => {
-              flat.push({ source: 'ME', projectNo: meCase.derivedProjectCode, status: item.status || '', item });
+              flat.push({ source: 'ME', projectNo: meCase.derivedProjectCode, status: item.status || '', item, half: halfToken(meCase) });
             });
           });
         });
@@ -246,7 +251,7 @@ const Reports: React.FC = () => {
         ((doResp as any).sections || []).forEach((section: any) => {
           (section.projects || []).forEach((project: any) => {
             (project.items || []).forEach((item: any) => {
-              flat.push({ source: 'DO', projectNo: String(project.projectNo), status: item.status || '', item });
+              flat.push({ source: 'DO', projectNo: String(project.projectNo), status: item.status || '', item, half: halfToken(project) });
             });
           });
         });
@@ -279,6 +284,7 @@ const Reports: React.FC = () => {
 
     for (const entry of allItems) {
       if (!sourceFilter.includes(entry.source)) continue;
+      if (halfFilter.length > 0 && !halfFilter.includes(entry.half)) continue;
       if (!statusSet.has(entry.status)) continue;
       const pfCode = (entry.item.pfCode || '').trim();
       if (!pfCode) continue; // skip items without a PF code
@@ -399,7 +405,7 @@ const Reports: React.FC = () => {
   };
   type BuiltReport = ReturnType<typeof summarize>;
 
-  const reportDeps = [allItems, selectedTemplate, typeFilter, groupMode, paymentFilter, supplierFilter, pfGroups, statusFilter, sourceFilter];
+  const reportDeps = [allItems, selectedTemplate, typeFilter, groupMode, paymentFilter, supplierFilter, pfGroups, statusFilter, sourceFilter, halfFilter];
 
   // One report per active template (1 for a single selection, 4 for "all")
   const reports = useMemo(
@@ -425,6 +431,14 @@ const Reports: React.FC = () => {
   }, [reports, useSupplierBlocks]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const totalRowCount = reports.reduce((acc, r) => acc + r.shownRowCount, 0);
+
+  // Year/half tokens present in the data (selected sources); Unassigned last
+  const availableHalves = useMemo(() => {
+    const set = new Set<string>();
+    for (const entry of allItems) if (sourceFilter.includes(entry.source)) set.add(entry.half);
+    const tokens = [...set].filter(t => t !== 'UNASSIGNED').sort();
+    return set.has('UNASSIGNED') ? [...tokens, 'UNASSIGNED'] : tokens;
+  }, [allItems, sourceFilter]);
 
   // Distinct types available for the type-filter dropdown (union across active templates)
   const availableTypes = useMemo(() => {
@@ -460,6 +474,13 @@ const Reports: React.FC = () => {
 
   // Reset type filter when switching template (types differ)
   useEffect(() => { setTypeFilter([]); setStatusFilter([]); }, [selectedTemplate]);
+  // Drop picked halves that no longer exist (e.g. after changing Source)
+  useEffect(() => {
+    setHalfFilter(prev => {
+      const kept = prev.filter(t => availableHalves.includes(t));
+      return kept.length === prev.length ? prev : kept;
+    });
+  }, [availableHalves]);
   // Drop picked types that no longer exist (e.g. after changing Source)
   useEffect(() => {
     setTypeFilter(prev => {
@@ -501,6 +522,11 @@ const Reports: React.FC = () => {
               {selectedTemplate !== 'all' && report.template.statusOptions && statusFilter.length > 0 && (
                 <span style={{ fontSize: '13px', fontWeight: 600, background: 'rgba(255,255,255,0.2)', padding: '3px 10px', borderRadius: '4px' }}>
                   {statusFilter.map(st => mapItemStatusToFrontend(st)).join(' · ')}
+                </span>
+              )}
+              {halfFilter.length > 0 && (
+                <span style={{ fontSize: '13px', fontWeight: 600, background: 'rgba(255,255,255,0.2)', padding: '3px 10px', borderRadius: '4px' }}>
+                  {halfFilter.map(formatHalfToken).join(' · ')}
                 </span>
               )}
               {typeFilter.length > 0 && (
@@ -939,6 +965,37 @@ const Reports: React.FC = () => {
             );
           })}
         </div>
+
+        {/* Half: project year/half assignment — any mix (none picked = all) */}
+        {availableHalves.length > 0 && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '12px' }}>
+            <span style={{ fontSize: '13px', color: '#374151', fontWeight: 600 }}>Half:</span>
+            {[{ key: '', label: 'All' }, ...availableHalves.map(t => ({ key: t, label: formatHalfToken(t) }))].map(({ key, label }) => {
+              const active = key === '' ? halfFilter.length === 0 : halfFilter.includes(key);
+              return (
+                <button
+                  key={key || '__all'}
+                  onClick={() => {
+                    if (key === '') { setHalfFilter([]); return; }
+                    setHalfFilter(prev => {
+                      const next = prev.includes(key) ? prev.filter(x => x !== key) : [...prev, key];
+                      return next.length === availableHalves.length ? [] : next;
+                    });
+                  }}
+                  style={{
+                    padding: '6px 14px', borderRadius: '6px', fontSize: '13px', cursor: 'pointer',
+                    border: active ? '2px solid #0e7490' : '1px solid #d1d5db',
+                    background: active ? '#0e7490' : '#fff',
+                    color: active ? '#fff' : '#374151',
+                    fontWeight: active ? 700 : 500,
+                  }}
+                >
+                  {active && key !== '' ? '✓ ' : ''}{label}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Supplier + payment filter + print */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
